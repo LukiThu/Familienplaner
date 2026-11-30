@@ -754,7 +754,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_7X04K5m2J-crpHzkRTStCg_MplddGLp";
 
 // Öffentlicher Teil des Schlüsselpaars für Erinnerungen. Darf im Code
 // stehen — der private Teil liegt ausschließlich in Supabase.
-const FASSUNG = "2026-11-30 10:11";
+const FASSUNG = "2026-11-30 22:27";
 const VAPID_PUBLIC = "BFvl1gLrbc_HoFw_yD8gTfmtCpvDTQZy8vKYgSfKQD1uKkktT9vFU_YaIMOkAS7Z5iKYSecRctfXHQsZuSg4ZkM";
 
 /* =========================================================
@@ -993,15 +993,25 @@ async function loadAll(){
   state.membership = ms.data;
   if(!state.membership){ state.household=null; state.members=[]; state.events=[]; return; }
 
+  const hid = state.membership.household_id;
   const fenster = {
     von: addMonths(startOfDay(new Date()), -FENSTER_ZURUECK),
     bis: addMonths(startOfDay(new Date()),  FENSTER_VORAUS)
   };
-  const [hh, mem, ev, tpl] = await Promise.all([
-    sb.from("households").select("*").eq("id", state.membership.household_id).maybeSingle(),
-    sb.from("members").select("*").eq("household_id", state.membership.household_id).order("sortierung").order("name"),
-    termineAbfragen(state.membership.household_id, fenster.von, fenster.bis),
-    sb.from("templates").select("*").eq("household_id", state.membership.household_id).order("sortierung").order("titel")
+  // Alles nach der Mitgliedschaft haengt nur am Haushalt, nicht voneinander.
+  // Darum in einer Runde gleichzeitig laden statt nacheinander — das sparte
+  // beim Start mehrere serielle Netz-Runden, die auf dem Handy je nach
+  // Verbindung ein paar hundert Millisekunden kosten.
+  const [hh, mem, ev, tpl, rem] = await Promise.all([
+    sb.from("households").select("*").eq("id", hid).maybeSingle(),
+    sb.from("members").select("*").eq("household_id", hid).order("sortierung").order("name"),
+    termineAbfragen(hid, fenster.von, fenster.bis),
+    sb.from("templates").select("*").eq("household_id", hid).order("sortierung").order("titel"),
+    sb.from("reminders").select("*").eq("user_id", uid),
+    aufgabenLaden(),
+    listenLaden(),
+    kuecheLaden(),
+    autosLaden()
   ]);
   if(hh.error) throw hh.error;
   if(mem.error) throw mem.error;
@@ -1011,12 +1021,7 @@ async function loadAll(){
   state.events  = ev;
   state.fenster = fenster;
   state.templates = tpl.error ? [] : (tpl.data || []);
-  const rem = await sb.from("reminders").select("*").eq("user_id", state.session.user.id);
   state.reminders = rem.error ? [] : (rem.data || []);
-  await aufgabenLaden();
-  await listenLaden();
-  await kuecheLaden();
-  await autosLaden();
   subscribe();
 }
 
