@@ -560,7 +560,13 @@ button.pill:hover{filter:brightness(1.08)}
 .geldsaldo .gs-betrag{font-size:30px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .geldsaldo .btn{margin-top:6px}
 .geld-ueber{margin:6px 0 0;font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-.aufgabe.eintrag.ausgleich{border-left:2px solid var(--accent)}
+/* Geld-Buchungen: linksbündig, Farbstreifen des Zahlers, Betrag ganz rechts. */
+.aufgabe.eintrag.geldbuchung{border-left:7px solid var(--c-bg,var(--line-strong));text-align:left;align-items:center;gap:0}
+.aufgabe.eintrag.geldbuchung::before{display:block}
+.aufgabe.eintrag.geldbuchung:hover{background:var(--surface-3)}
+.geldbuchung .wort{flex:1 1 auto;padding:11px 13px}
+.geldbuchung .gb-betrag{flex:0 0 auto;padding:0 14px;font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.geldbuchung.ausgleich .titel{font-weight:600}
 .schuldliste{display:flex;flex-direction:column;gap:8px}
 .schuldzeile{display:flex;align-items:center;gap:10px;background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--radius);padding:11px 14px}
 .schuldzeile .sz-text{font-size:15px}
@@ -774,7 +780,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_7X04K5m2J-crpHzkRTStCg_MplddGLp";
 
 // Öffentlicher Teil des Schlüsselpaars für Erinnerungen. Darf im Code
 // stehen — der private Teil liegt ausschließlich in Supabase.
-const FASSUNG = "2026-12-27 20:50";
+const FASSUNG = "2026-12-27 21:05";
 const VAPID_PUBLIC = "BFvl1gLrbc_HoFw_yD8gTfmtCpvDTQZy8vKYgSfKQD1uKkktT9vFU_YaIMOkAS7Z5iKYSecRctfXHQsZuSg4ZkM";
 
 /* =========================================================
@@ -3557,25 +3563,33 @@ function aufteilungText(a){
   if(Math.abs(schuld - betrag / 2) < 0.005) return "50/50";
   return (anderer ? esc(anderer.name) : "der/die andere") + " trägt " + euro(schuld);
 }
+// Farbstreifen einer Buchung: die Kalenderfarbe des Zahlers. Konto (kein
+// Mitglied) → neutral.
+function geldFarbVar(memberId){
+  const c = memberId ? farbwert((memberById(memberId) || {}).farbe) : null;
+  return "--c-bg:" + (c || "var(--line-strong)") + ";";
+}
+function geldDatum(d){ return d.getDate() + "." + (d.getMonth()+1) + "." + d.getFullYear(); }
 function ausgabeZeile(a){
   const d = parseYmd(a.datum);
   const zahlerName = a.aus_gemeinschaft ? KONTO_NAME : (memberById(a.bezahlt_von) ? esc(memberById(a.bezahlt_von).name) : "–");
-  return '<button class="aufgabe eintrag" data-act="ausgabe-oeffnen" data-id="' + a.id + '">' +
+  return '<button class="aufgabe eintrag geldbuchung" data-act="ausgabe-oeffnen" data-id="' + a.id + '" style="' + geldFarbVar(a.aus_gemeinschaft ? null : a.bezahlt_von) + '">' +
     '<span class="wort">' +
-      '<span class="titel">' + esc(a.beschreibung || "Ausgabe") + ' · ' + euro(Number(a.betrag) || 0) + '</span>' +
-      '<span class="meta">' + d.getDate() + "." + (d.getMonth()+1) + "." + d.getFullYear() +
-        ' · bezahlt von ' + zahlerName + ' · ' + aufteilungText(a) + '</span>' +
-    '</span></button>';
+      '<span class="titel">' + esc(a.beschreibung || "Ausgabe") + '</span>' +
+      '<span class="meta">' + geldDatum(d) + ' · bezahlt von ' + zahlerName + ' · ' + aufteilungText(a) + '</span>' +
+    '</span>' +
+    '<span class="gb-betrag">' + euro(Number(a.betrag) || 0) + '</span>' +
+  '</button>';
 }
 function ausgleichZeile(g){
   const d = parseYmd(g.datum);
-  return '<button class="aufgabe eintrag ausgleich" data-act="ausgleich-oeffnen" data-id="' + g.id + '">' +
+  return '<button class="aufgabe eintrag geldbuchung ausgleich" data-act="ausgleich-oeffnen" data-id="' + g.id + '" style="' + geldFarbVar(g.von_konto ? null : g.von) + '">' +
     '<span class="wort">' +
-      '<span class="titel">Ausgleich · ' + euro(Number(g.betrag) || 0) + '</span>' +
-      '<span class="meta">' + d.getDate() + "." + (d.getMonth()+1) + "." + d.getFullYear() +
-        ' · ' + esc(parteiName(ausgleichVon(g))) + ' → ' + esc(parteiName(ausgleichAn(g))) +
-        (g.notiz ? ' · ' + esc(g.notiz) : "") + '</span>' +
-    '</span></button>';
+      '<span class="titel">Ausgleich · ' + esc(parteiName(ausgleichVon(g))) + ' → ' + esc(parteiName(ausgleichAn(g))) + '</span>' +
+      '<span class="meta">' + geldDatum(d) + (g.notiz ? ' · ' + esc(g.notiz) : "") + '</span>' +
+    '</span>' +
+    '<span class="gb-betrag">' + euro(Number(g.betrag) || 0) + '</span>' +
+  '</button>';
 }
 function geldFehlenHinweis(){
   return '<div class="agenda" style="max-width:720px"><p class="empty">' +
