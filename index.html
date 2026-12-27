@@ -572,6 +572,29 @@ button.pill:hover{filter:brightness(1.08)}
 .schuldzeile .sz-text{font-size:15px}
 .schuldzeile .sz-betrag{margin-left:auto;font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
 .schuldzeile .btn{flex:0 0 auto}
+/* Kategorie-Pille in einer Buchung + optional-Hinweis im Dialog. */
+.gb-kat{display:inline-block;margin-right:7px;padding:1px 7px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--text);vertical-align:1px}
+.field label .opt{font-weight:400;color:var(--muted)}
+/* Monate-Reiter. */
+.gm-filter{display:flex;align-items:center;gap:10px}
+.gm-filter label{font-size:13px;color:var(--muted);flex:0 0 auto}
+.gm-filter select{flex:1 1 auto}
+.gm-gesamt{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--radius);padding:10px 14px}
+.gm-gesamt b{font-size:18px;font-variant-numeric:tabular-nums}
+.gm-sub{font-size:12.5px;color:var(--muted)}
+.gm-schalter{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.gm-pfeil{flex:0 0 auto;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:20px;line-height:1;color:var(--text);cursor:pointer}
+.gm-pfeil:hover:not(:disabled){background:var(--surface-3)}
+.gm-pfeil:disabled{opacity:.35;cursor:default}
+.gm-monat{flex:1 1 auto;text-align:center;font-size:16px;font-weight:700}
+.gm-summe{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:2px 2px 0}
+.gm-summe b{font-size:26px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.gm-katliste{display:flex;flex-direction:column;gap:7px}
+.gm-katzeile{display:flex;align-items:center;gap:10px}
+.gm-katzeile .gm-kn{flex:0 0 38%;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gm-katzeile .gm-kbar{flex:1 1 auto;height:8px;border-radius:999px;background:var(--surface-2);overflow:hidden}
+.gm-katzeile .gm-kbar span{display:block;height:100%;background:var(--accent);border-radius:999px}
+.gm-katzeile .gm-kb{flex:0 0 auto;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;min-width:72px;text-align:right}
 .btn.danger-voll{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
 .btn.danger-voll:hover{filter:brightness(1.07)}
 .backdrop{position:fixed;inset:0;background:rgba(10,16,12,.45);display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto;z-index:50}
@@ -780,7 +803,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_7X04K5m2J-crpHzkRTStCg_MplddGLp";
 
 // Öffentlicher Teil des Schlüsselpaars für Erinnerungen. Darf im Code
 // stehen — der private Teil liegt ausschließlich in Supabase.
-const FASSUNG = "2026-12-27 21:05";
+const FASSUNG = "2026-12-27 21:25";
 const VAPID_PUBLIC = "BFvl1gLrbc_HoFw_yD8gTfmtCpvDTQZy8vKYgSfKQD1uKkktT9vFU_YaIMOkAS7Z5iKYSecRctfXHQsZuSg4ZkM";
 
 /* =========================================================
@@ -863,7 +886,7 @@ const state = {
   filterOffen:false,
   pantry:[], dishes:[], vorrat:null, gericht:null, lagerFilter:"alle", lagerOrt:"", gerichtFilter:[], kuecheSuche:"",
   cars:[], fuelings:[], autoAktiv: localStorage.getItem("fp.auto") || null, tankung:null, autoDialog:null,
-  ausgaben:[], ausgleiche:[], ausgabe:null, ausgleich:null,
+  ausgaben:[], ausgleiche:[], ausgabe:null, ausgleich:null, geldMonat:null, geldKat:null,
   planDatum:null,
   zutatFilter:"", zutatDialog:null, artikel:[], artikelDialog:null,
   plan:[], planWoche:null, planDialog:null, wochenEinkauf:null, heuteKochen:false, wuerfel:null,
@@ -2151,6 +2174,7 @@ function render(){
           : state.view==="tafel" ? tafelAnsicht()
           : state.view==="auto" ? autoAnsicht()
           : state.view==="geld" ? geldUebersicht()
+          : state.view==="geld-monate" ? geldMonate()
           : state.view==="geld-buchungen" ? geldBuchungen()
           : tagesAnsicht()) + '</div>' +
       (state.view==="monat" ? rail() : "") +
@@ -2301,7 +2325,7 @@ document.addEventListener("webkitfullscreenchange", function(){ renderImHintergr
 // gehören nur zum Kalender.
 function bereichVon(view){
   if(view === "auto") return "auto";
-  if(view === "geld" || view === "geld-buchungen") return "geld";
+  if(view === "geld" || view === "geld-buchungen" || view === "geld-monate") return "geld";
   if(["lager","gerichte","zutaten","essen"].indexOf(view) >= 0) return "kueche";
   if(view === "aufgabenmonat") return "aufgaben";
   return view === "aufgaben" || view === "listen" ? view : "kalender";
@@ -2399,6 +2423,7 @@ function topbar(){
       (bereich === "geld"
         ? '<div class="viewtabs">' +
             '<button data-act="view" data-v="geld" aria-pressed="' + (state.view==="geld") + '">Übersicht</button>' +
+            '<button data-act="view" data-v="geld-monate" aria-pressed="' + (state.view==="geld-monate") + '">Monate</button>' +
             '<button data-act="view" data-v="geld-buchungen" aria-pressed="' + (state.view==="geld-buchungen") + '">Buchungen</button>' +
           '</div>'
         : "") +
@@ -3489,7 +3514,7 @@ function derAndere(memberId){
 // Das Gemeinschaftskonto (N26) ist neben den beiden Erwachsenen die dritte
 // Partei. Es wird mit einer festen Kennung geführt, nicht als Mitglied.
 const N26 = "__n26";
-const KONTO_NAME = "N26";
+const KONTO_NAME = "DKB";
 function istKonto(id){ return id === N26; }
 function parteiName(id){ return istKonto(id) ? KONTO_NAME : (memberById(id) ? memberById(id).name : "–"); }
 // Alle Parteien: beide Erwachsene und das Konto.
@@ -3552,6 +3577,12 @@ function geldSchulden(){
   }
   return paare;
 }
+// Bisher verwendete Kategorien (für Vorschläge und Filter), alphabetisch.
+function geldKategorien(){
+  const s = new Set();
+  state.ausgaben.forEach(a => { const k = (a.kategorie || "").trim(); if(k) s.add(k); });
+  return [...s].sort((x, y) => x.localeCompare(y, "de"));
+}
 // Aus Betrag und Anteil den Aufteilungstext ableiten (ohne gespeicherten Modus).
 function aufteilungText(a){
   if(a.aus_gemeinschaft) return "50/50";
@@ -3576,7 +3607,8 @@ function ausgabeZeile(a){
   return '<button class="aufgabe eintrag geldbuchung" data-act="ausgabe-oeffnen" data-id="' + a.id + '" style="' + geldFarbVar(a.aus_gemeinschaft ? null : a.bezahlt_von) + '">' +
     '<span class="wort">' +
       '<span class="titel">' + esc(a.beschreibung || "Ausgabe") + '</span>' +
-      '<span class="meta">' + geldDatum(d) + ' · bezahlt von ' + zahlerName + ' · ' + aufteilungText(a) + '</span>' +
+      '<span class="meta">' + ((a.kategorie || "").trim() ? '<span class="gb-kat">' + esc(a.kategorie.trim()) + '</span>' : "") +
+        geldDatum(d) + ' · bezahlt von ' + zahlerName + ' · ' + aufteilungText(a) + '</span>' +
     '</span>' +
     '<span class="gb-betrag">' + euro(Number(a.betrag) || 0) + '</span>' +
   '</button>';
@@ -3643,6 +3675,96 @@ function geldBuchungen(){
     '<button class="btn primary" data-act="ausgabe-neu" style="align-self:flex-start">+ Ausgabe</button>' +
     (eintraege.length ? eintraege.map(e => e.html).join("")
       : '<p class="empty">Noch keine Buchungen.</p>') +
+  '</div>';
+}
+function geldMonatLabel(ym){
+  const p = String(ym).split("-");
+  return MONATE[(Number(p[1]) || 1) - 1] + " " + p[0];
+}
+// Monatsübersicht mit Monats-Umschalter, Kategorie-Filter und Auswertung.
+function geldMonate(){
+  if(erwachsene().length < 2) return geldFehlenHinweis();
+  if(!state.ausgaben.length)
+    return '<div class="agenda" style="max-width:720px">' +
+      '<button class="btn primary" data-act="ausgabe-neu" style="align-self:flex-start">+ Ausgabe</button>' +
+      '<p class="empty">Noch keine Ausgabe erfasst — mit + Ausgabe legst du los.</p></div>';
+
+  const kat = state.geldKat;
+  const hatOhne = state.ausgaben.some(a => !(a.kategorie || "").trim());
+  const katPass = a => kat == null ? true
+    : (kat === "__ohne" ? !(a.kategorie || "").trim() : (a.kategorie || "").trim() === kat);
+
+  // Kategorie-Filter.
+  const kats = geldKategorien();
+  const filter = kats.length || hatOhne
+    ? '<div class="gm-filter"><label for="gm-kat">Kategorie</label>' +
+      '<select id="gm-kat">' +
+        '<option value="">Alle Kategorien</option>' +
+        kats.map(k => '<option value="' + esc(k) + '"' + (kat === k ? " selected" : "") + '>' + esc(k) + '</option>').join("") +
+        (hatOhne ? '<option value="__ohne"' + (kat === "__ohne" ? " selected" : "") + '>Ohne Kategorie</option>' : "") +
+      '</select></div>'
+    : "";
+
+  // Querschnitt über alle Monate, wenn ein Filter aktiv ist.
+  let gesamtZeile = "";
+  if(kat != null){
+    const alle = state.ausgaben.filter(katPass);
+    const s = alle.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+    const label = kat === "__ohne" ? "Ohne Kategorie" : esc(kat);
+    gesamtZeile = '<div class="gm-gesamt"><span>' + label + ' · alle Monate</span>' +
+      '<b>' + euro(s) + '</b><span class="gm-sub">' + alle.length + (alle.length === 1 ? " Ausgabe" : " Ausgaben") + '</span></div>';
+  }
+
+  // Monate mit passenden Ausgaben, neueste zuerst.
+  const monateSet = new Set();
+  state.ausgaben.forEach(a => { if(katPass(a)) monateSet.add(String(a.datum).slice(0, 7)); });
+  const monate = [...monateSet].sort().reverse();
+  if(!monate.length)
+    return '<div class="agenda" style="max-width:720px">' + filter + gesamtZeile +
+      '<p class="empty">Für diese Kategorie gibt es noch keine Ausgaben.</p></div>';
+
+  // Ausgewählten Monat festlegen (muss in der Liste sein).
+  let monat = state.geldMonat;
+  if(monate.indexOf(monat) < 0) monat = monate[0];
+  state.geldMonat = monat;
+  const idx = monate.indexOf(monat);
+  const aelter = idx < monate.length - 1 ? monate[idx + 1] : null;
+  const neuer  = idx > 0 ? monate[idx - 1] : null;
+  const pfeil = (ym, zeichen, titel) => ym
+    ? '<button class="gm-pfeil" data-act="geld-monat" data-ym="' + ym + '" title="' + titel + '">' + zeichen + '</button>'
+    : '<button class="gm-pfeil" disabled>' + zeichen + '</button>';
+  const schalter = '<div class="gm-schalter">' +
+    pfeil(aelter, "‹", "Älterer Monat") +
+    '<span class="gm-monat">' + esc(geldMonatLabel(monat)) + '</span>' +
+    pfeil(neuer, "›", "Neuerer Monat") + '</div>';
+
+  const imMonat = state.ausgaben
+    .filter(a => String(a.datum).slice(0, 7) === monat && katPass(a))
+    .sort((x, y) => String(y.datum).localeCompare(String(x.datum)) ||
+      String(y.created_at || "").localeCompare(String(x.created_at || "")));
+  const summe = imMonat.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+
+  // Summe je Kategorie (nur sinnvoll ohne aktiven Einzelfilter).
+  let katBlock = "";
+  if(kat == null){
+    const grp = {};
+    imMonat.forEach(a => { const k = (a.kategorie || "").trim() || "Ohne Kategorie"; grp[k] = (grp[k] || 0) + (Number(a.betrag) || 0); });
+    const zeilen = Object.keys(grp).sort((x, y) => grp[y] - grp[x]).map(k => {
+      const anteil = summe > 0 ? Math.round(grp[k] / summe * 100) : 0;
+      return '<div class="gm-katzeile"><span class="gm-kn">' + esc(k) + '</span>' +
+        '<span class="gm-kbar"><span style="width:' + anteil + '%"></span></span>' +
+        '<span class="gm-kb">' + euro(grp[k]) + '</span></div>';
+    }).join("");
+    if(zeilen) katBlock = '<h4 class="geld-ueber">Nach Kategorie</h4><div class="gm-katliste">' + zeilen + '</div>';
+  }
+
+  return '<div class="agenda" style="max-width:720px">' +
+    filter + gesamtZeile + schalter +
+    '<div class="gm-summe"><span>Summe ' + esc(geldMonatLabel(monat)) + '</span><b>' + euro(summe) + '</b>' +
+      '<span class="gm-sub">' + imMonat.length + (imMonat.length === 1 ? " Ausgabe" : " Ausgaben") + '</span></div>' +
+    katBlock +
+    '<h4 class="geld-ueber">Ausgaben</h4>' +
+    imMonat.map(ausgabeZeile).join("") +
   '</div>';
 }
 
@@ -4559,7 +4681,7 @@ function neueAusgabe(a){
   if(a){
     if(a.aus_gemeinschaft){
       return { id:a.id, beschreibung:a.beschreibung || "", betrag:String(a.betrag), datum:a.datum,
-               bezahlt_von:N26, modus:"halbe", eigenbetrag:"", error:null };
+               bezahlt_von:N26, modus:"halbe", eigenbetrag:"", kategorie:a.kategorie || "", error:null };
     }
     const betrag = Number(a.betrag) || 0, schuld = Number(a.schuld_anderer) || 0;
     let modus = "betrag";
@@ -4567,16 +4689,16 @@ function neueAusgabe(a){
     else if(schuld <= 0.005) modus = "ich";
     else if(Math.abs(schuld - betrag) < 0.005) modus = "anderer";
     return { id:a.id, beschreibung:a.beschreibung || "", betrag:String(a.betrag), datum:a.datum,
-             bezahlt_von:a.bezahlt_von, modus:modus, eigenbetrag:String(schuld), error:null };
+             bezahlt_von:a.bezahlt_von, modus:modus, eigenbetrag:String(schuld), kategorie:a.kategorie || "", error:null };
   }
   return { id:null, beschreibung:"", betrag:"", datum:ymd(new Date()),
-           bezahlt_von:standard, modus:"halbe", eigenbetrag:"", error:null };
+           bezahlt_von:standard, modus:"halbe", eigenbetrag:"", kategorie:"", error:null };
 }
 function ausgabeLesen(){
   const a = state.ausgabe; if(!a) return;
   const g = (sel, f) => { const el = $(sel); if(el) a[f] = el.value; };
   g("#ag-beschreibung","beschreibung"); g("#ag-betrag","betrag"); g("#ag-datum","datum");
-  g("#ag-zahler","bezahlt_von"); g("#ag-eigen","eigenbetrag");
+  g("#ag-zahler","bezahlt_von"); g("#ag-eigen","eigenbetrag"); g("#ag-kategorie","kategorie");
 }
 // Betrag, den der/die andere Erwachsene aus der aktuellen Eingabe trägt.
 function ausgabeSchuld(a){
@@ -4641,6 +4763,10 @@ function dialogAusgabe(){
           '<input id="ag-eigen" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(a.eigenbetrag) + '"></div>'
       : "") +
     '<span class="hint" id="ag-hinweis">' + ausgabeHinweis(a) + '</span>' +
+    '<div class="field"><label for="ag-kategorie">Kategorie <span class="opt">(optional)</span></label>' +
+      '<input id="ag-kategorie" type="text" list="ag-katliste" value="' + esc(a.kategorie || "") + '" placeholder="z. B. Sommerurlaub" autocomplete="off">' +
+      '<datalist id="ag-katliste">' + geldKategorien().map(k => '<option value="' + esc(k) + '"></option>').join("") + '</datalist>' +
+    '</div>' +
     '<div class="actions">' +
       (a.id ? '<button class="btn danger" type="button" data-act="ausgabe-loeschen">Löschen</button>' : "") +
       '<span class="spacer"></span>' +
@@ -5105,7 +5231,7 @@ async function aktion(act, el){
       if(["monat","woche","tag"].indexOf(state.view) >= 0) localStorage.setItem("fp.kalenderView", state.view);
       if(["lager","gerichte","zutaten","essen"].indexOf(state.view) >= 0) localStorage.setItem("fp.kuecheView", state.view);
       if(["aufgaben","aufgabenmonat"].indexOf(state.view) >= 0) localStorage.setItem("fp.aufgabenView", state.view);
-      if(["geld","geld-buchungen"].indexOf(state.view) >= 0) localStorage.setItem("fp.geldView", state.view);
+      if(["geld","geld-buchungen","geld-monate"].indexOf(state.view) >= 0) localStorage.setItem("fp.geldView", state.view);
       state.kuecheSuche = "";
       return render();
     case "prev":
@@ -5154,7 +5280,7 @@ async function aktion(act, el){
       }else if(b === "auto"){
         state.view = "auto";
       }else if(b === "geld"){
-        state.view = localStorage.getItem("fp.geldView") === "geld-buchungen" ? "geld-buchungen" : "geld";
+        state.view = ["geld-buchungen","geld-monate"].indexOf(localStorage.getItem("fp.geldView")) >= 0 ? localStorage.getItem("fp.geldView") : "geld";
       }else if(b === "kueche"){
         const kv = localStorage.getItem("fp.kuecheView");
         state.view = ["gerichte","zutaten","essen"].indexOf(kv) >= 0 ? kv : "lager";
@@ -5288,6 +5414,7 @@ async function aktion(act, el){
       const vorgabe = el.dataset.von ? { von: el.dataset.von, an: el.dataset.an, betrag: el.dataset.betrag } : null;
       state.ausgleich = neuerAusgleich(null, vorgabe); overlayOeffnen(); return render();
     }
+    case "geld-monat": state.geldMonat = el.dataset.ym; return render();
     case "ausgleich-oeffnen": {
       const g = state.ausgleiche.find(x => x.id === el.dataset.id); if(!g) return;
       state.ausgleich = neuerAusgleich(g); overlayOeffnen(); return render();
@@ -5572,6 +5699,7 @@ document.addEventListener("change", function(e){
   const el = e.target;
   if(state.ausgabe && (el.id === "ag-zahler" || el.id === "ag-betrag")){ ausgabeLesen(); render(); }
   else if(state.ausgleich && (el.id === "al-von" || el.id === "al-an")){ ausgleichLesen(); render(); }
+  else if(el.id === "gm-kat"){ state.geldKat = el.value || null; render(); }
 });
 
 /* ---------------------------------------------------------
@@ -6704,11 +6832,12 @@ async function ausgabeSpeichern(){
   if(!a.bezahlt_von){ a.error = "Wer hat bezahlt?"; return render(); }
   a.error = null;
   const vomKonto = a.bezahlt_von === N26;
+  const kategorie = (a.kategorie || "").trim() || null;
   const zeile = vomKonto
     ? { beschreibung:a.beschreibung.trim(), betrag:Math.round(betrag*100)/100, datum:a.datum,
-        bezahlt_von:null, schuld_anderer:Math.round(betrag*50)/100, aus_gemeinschaft:true }
+        bezahlt_von:null, schuld_anderer:Math.round(betrag*50)/100, aus_gemeinschaft:true, kategorie:kategorie }
     : { beschreibung:a.beschreibung.trim(), betrag:Math.round(betrag*100)/100, datum:a.datum,
-        bezahlt_von:a.bezahlt_von, schuld_anderer:ausgabeSchuld(a), aus_gemeinschaft:false };
+        bezahlt_von:a.bezahlt_von, schuld_anderer:ausgabeSchuld(a), aus_gemeinschaft:false, kategorie:kategorie };
   state.busy = true; render();
   try{
     const r = a.id
