@@ -552,6 +552,15 @@ button.pill:hover{filter:brightness(1.08)}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .segment button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.segment.zweizeilig{flex-wrap:wrap}
+.segment.zweizeilig button{flex:1 1 44%}
+.geldsaldo{display:flex;flex-direction:column;gap:5px;align-items:flex-start;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+.geldsaldo.offen{background:var(--accent-soft);border-color:var(--accent)}
+.geldsaldo .gs-label{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.geldsaldo .gs-betrag{font-size:30px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.geldsaldo .btn{margin-top:6px}
+.geld-ueber{margin:6px 0 0;font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.aufgabe.eintrag.ausgleich{border-left:2px solid var(--accent)}
 .btn.danger-voll{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
 .btn.danger-voll:hover{filter:brightness(1.07)}
 .backdrop{position:fixed;inset:0;background:rgba(10,16,12,.45);display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto;z-index:50}
@@ -691,6 +700,12 @@ input[type=file]{width:100%;font-size:14px;padding:9px 11px;border:1px dashed va
   .datelabel{font-size:15.5px}
   .modal{padding:18px}
 }
+/* Sechs Bereiche in der Leiste: auf schmalen Handys das Icon-Polster und die
+   Schrift etwas kleiner, damit nichts quetscht. */
+@media (max-width:360px){
+  .untenleiste button svg{padding:1px 9px}
+  .untenleiste button{font-size:9.5px}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -754,7 +769,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_7X04K5m2J-crpHzkRTStCg_MplddGLp";
 
 // Öffentlicher Teil des Schlüsselpaars für Erinnerungen. Darf im Code
 // stehen — der private Teil liegt ausschließlich in Supabase.
-const FASSUNG = "2026-11-30 22:27";
+const FASSUNG = "2026-12-27 19:59";
 const VAPID_PUBLIC = "BFvl1gLrbc_HoFw_yD8gTfmtCpvDTQZy8vKYgSfKQD1uKkktT9vFU_YaIMOkAS7Z5iKYSecRctfXHQsZuSg4ZkM";
 
 /* =========================================================
@@ -837,6 +852,7 @@ const state = {
   filterOffen:false,
   pantry:[], dishes:[], vorrat:null, gericht:null, lagerFilter:"alle", lagerOrt:"", gerichtFilter:[], kuecheSuche:"",
   cars:[], fuelings:[], autoAktiv: localStorage.getItem("fp.auto") || null, tankung:null, autoDialog:null,
+  ausgaben:[], ausgleiche:[], ausgabe:null, ausgleich:null,
   planDatum:null,
   zutatFilter:"", zutatDialog:null, artikel:[], artikelDialog:null,
   plan:[], planWoche:null, planDialog:null, wochenEinkauf:null, heuteKochen:false, wuerfel:null,
@@ -934,6 +950,16 @@ async function autosLaden(){
   if(!ta.error) state.fuelings = ta.data || [];
 }
 
+async function ausgabenLaden(){
+  const hid = state.membership.household_id;
+  const [au, ag] = await Promise.all([
+    sb.from("ausgaben").select("*").eq("household_id", hid).order("datum", { ascending:false }).order("created_at", { ascending:false }),
+    sb.from("ausgleiche").select("*").eq("household_id", hid).order("datum", { ascending:false }).order("created_at", { ascending:false })
+  ]);
+  if(!au.error) state.ausgaben = au.data || [];
+  if(!ag.error) state.ausgleiche = ag.data || [];
+}
+
 async function kuecheLaden(){
   const hid = state.membership.household_id;
   const [vo, ge, pl] = await Promise.all([
@@ -1011,7 +1037,8 @@ async function loadAll(){
     aufgabenLaden(),
     listenLaden(),
     kuecheLaden(),
-    autosLaden()
+    autosLaden(),
+    ausgabenLaden()
   ]);
   if(hh.error) throw hh.error;
   if(mem.error) throw mem.error;
@@ -1041,6 +1068,8 @@ function subscribe(){
     .on("postgres_changes", { event:"*", schema:"public", table:"meal_plan" }, refreshQuiet)
     .on("postgres_changes", { event:"*", schema:"public", table:"cars" }, refreshQuiet)
     .on("postgres_changes", { event:"*", schema:"public", table:"fuelings" }, refreshQuiet)
+    .on("postgres_changes", { event:"*", schema:"public", table:"ausgaben" }, refreshQuiet)
+    .on("postgres_changes", { event:"*", schema:"public", table:"ausgleiche" }, refreshQuiet)
     .subscribe();
 }
 let refreshTimer = null;
@@ -1062,6 +1091,7 @@ function refreshQuiet(){
       await listenLaden();
       await kuecheLaden();
       await autosLaden();
+      await ausgabenLaden();
       if(!tpl.error) state.templates = tpl.data || [];
       state.offline = false;
       datenSichern();
@@ -1530,7 +1560,8 @@ const ICON = {
   vollbildAus: (g) => svg('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path>', g),
   links:    (g) => svg('<path d="M14.5 6l-6 6 6 6"></path>', g),
   rechts:   (g) => svg('<path d="M9.5 6l6 6-6 6"></path>', g),
-  weiter:   (g) => svg('<path d="M3.5 12h11M10.5 8l4 4-4 4M19 5.5v13"></path>', g)
+  weiter:   (g) => svg('<path d="M3.5 12h11M10.5 8l4 4-4 4M19 5.5v13"></path>', g),
+  geld:     (g) => svg('<path d="M4 8.5A2 2 0 0 1 6 6.5h10.5a1.5 1.5 0 0 1 1.5 1.5v.5"></path><rect x="4" y="8.5" width="16" height="11" rx="2.5"></rect><path d="M20 12.3h-3.3a1.9 1.9 0 0 0 0 3.8H20"></path>', g)
 };
 
 /* =========================================================
@@ -1783,6 +1814,7 @@ function datenSichern(){
       lists: state.lists, listItems: state.listItems, artikel: state.artikel,
       pantry: state.pantry, dishes: state.dishes, plan: state.plan,
       cars: state.cars, fuelings: state.fuelings,
+      ausgaben: state.ausgaben, ausgleiche: state.ausgleiche,
       fenster: state.fenster
         ? { von: state.fenster.von.toISOString(), bis: state.fenster.bis.toISOString() }
         : null
@@ -1811,6 +1843,8 @@ function datenLaden(){
     state.plan       = d.plan       || [];
     state.cars       = d.cars       || [];
     state.fuelings   = d.fuelings   || [];
+    state.ausgaben   = d.ausgaben   || [];
+    state.ausgleiche = d.ausgleiche || [];
     state.fenster    = d.fenster ? { von:new Date(d.fenster.von), bis:new Date(d.fenster.bis) } : null;
     state.stand      = d.stand || null;
     filterAufraeumen();
@@ -2105,6 +2139,8 @@ function render(){
           : state.view==="essen" ? essensplanAnsicht()
           : state.view==="tafel" ? tafelAnsicht()
           : state.view==="auto" ? autoAnsicht()
+          : state.view==="geld" ? geldUebersicht()
+          : state.view==="geld-buchungen" ? geldBuchungen()
           : tagesAnsicht()) + '</div>' +
       (state.view==="monat" ? rail() : "") +
     '</div>' + untenleiste() + '</div>' +
@@ -2130,6 +2166,8 @@ function render(){
     (state.settings ? dialogEinstellungen() : "") +
     (state.vorlage ? dialogVorlage() : "") +
     (state.autoDialog ? dialogAuto() : "") +
+    (state.ausgabe ? dialogAusgabe() : "") +
+    (state.ausgleich ? dialogAusgleich() : "") +
     (state.importer ? dialogImport() : "") +
     (state.frage ? dialogFrage() : "") +
     (state.toast ? '<div class="toast">' + esc(state.toast) + '</div>' : "");
@@ -2252,6 +2290,7 @@ document.addEventListener("webkitfullscreenchange", function(){ renderImHintergr
 // gehören nur zum Kalender.
 function bereichVon(view){
   if(view === "auto") return "auto";
+  if(view === "geld" || view === "geld-buchungen") return "geld";
   if(["lager","gerichte","zutaten","essen"].indexOf(view) >= 0) return "kueche";
   if(view === "aufgabenmonat") return "aufgaben";
   return view === "aufgaben" || view === "listen" ? view : "kalender";
@@ -2260,6 +2299,7 @@ function bereichVon(view){
 function neuText(){
   const b = bereichVon(state.view);
   if(b === "auto") return "Tankung";
+  if(b === "geld") return "Ausgabe";
   if(b === "kueche") return state.view === "gerichte" ? "Gericht" : state.view === "essen" ? "Essen" : "Vorrat";
   return b === "aufgaben" ? "Aufgabe" : b === "listen" ? "Eintrag" : "Termin";
 }
@@ -2304,6 +2344,7 @@ function topbar(){
       '<nav class="haupttabs" aria-label="Bereiche">' +
         hauptTab("kalender", "Kalender") + hauptTab("aufgaben", "Aufgaben") + hauptTab("listen", "Listen") +
         hauptTab("kueche", "Essen") + (state.tablet ? "" : hauptTab("auto", "Auto")) +
+        (state.tablet ? "" : hauptTab("geld", "Geld")) +
       '</nav>' +
       (bereich === "kalender"
         ? '<div class="viewtabs">' +
@@ -2344,6 +2385,12 @@ function topbar(){
             '<button data-act="view" data-v="essen" aria-pressed="' + (state.view==="essen") + '">Woche</button>' +
           '</div>'
         : "") +
+      (bereich === "geld"
+        ? '<div class="viewtabs">' +
+            '<button data-act="view" data-v="geld" aria-pressed="' + (state.view==="geld") + '">Übersicht</button>' +
+            '<button data-act="view" data-v="geld-buchungen" aria-pressed="' + (state.view==="geld-buchungen") + '">Buchungen</button>' +
+          '</div>'
+        : "") +
     '</div>' +
     (mitDatum
       ? '<div class="datenav">' +
@@ -2353,7 +2400,7 @@ function topbar(){
           (aufHeute ? "" : '<button class="btn ghost heute-knopf" data-act="heute">Heute</button>') +
         '</div>'
       : '<h1 class="bereichstitel">' + (bereich === "kueche" ? "Essen" : bereich === "auto" ? "Auto"
-          : bereich === "kalender" ? "Heute" : "Listen") + '</h1>') +
+          : bereich === "geld" ? "Geld" : bereich === "kalender" ? "Heute" : "Listen") + '</h1>') +
     '<div class="spacer"></div>' +
     '<div class="tb-rechts">' +
     (state.offline
@@ -2389,6 +2436,7 @@ function untenleiste(){
   return '<nav class="untenleiste" aria-label="Bereiche">' +
     knopf("kalender", "Kalender") + knopf("aufgaben", "Aufgaben") + knopf("listen", "Listen") + knopf("kueche", "Essen") +
     (state.tablet ? "" : knopf("auto", "Auto")) +
+    (state.tablet ? "" : knopf("geld", "Geld")) +
   '</nav>' +
   '<button class="fab" data-act="neu" aria-label="' + neuText() + ' anlegen">' + ICON.plus(26) + '</button>';
 }
@@ -3410,6 +3458,119 @@ function auswertungAnsicht(){
   '</div>';
 }
 
+/* =========================================================
+   Geld — geteilte Ausgaben zwischen den beiden Erwachsenen
+   ========================================================= */
+
+// Die beiden Erwachsenen des Haushalts (members ohne „Kind“, keine
+// Kategorien), in fester Reihenfolge — davon hängt das Vorzeichen des
+// Saldos ab.
+function erwachsene(){
+  return personen().filter(m => !m.ist_kind)
+    .slice().sort((a,b) => (a.sortierung - b.sortierung) || String(a.name).localeCompare(String(b.name), "de"));
+}
+function ichMember(){ return (state.membership && state.membership.member_id) || null; }
+// Der jeweils andere Erwachsene (für die Aufteilung zwischen zweien).
+function derAndere(memberId){
+  const o = erwachsene().find(m => m.id !== memberId);
+  return o ? o.id : null;
+}
+// Saldo zwischen den beiden Erwachsenen A und B. netto > 0: B schuldet A,
+// netto < 0: A schuldet B. Null, wenn es keine zwei Erwachsenen gibt.
+function geldSaldo(){
+  const ad = erwachsene();
+  if(ad.length < 2) return null;
+  const A = ad[0].id, B = ad[1].id;
+  let netto = 0;
+  state.ausgaben.forEach(a => {
+    const schuld = Number(a.schuld_anderer) || 0;
+    if(a.bezahlt_von === A) netto += schuld;       // A ausgelegt, B schuldet
+    else if(a.bezahlt_von === B) netto -= schuld;  // B ausgelegt, A schuldet
+  });
+  state.ausgleiche.forEach(g => {
+    const b = Number(g.betrag) || 0;
+    if(g.von === B && g.an === A) netto -= b;       // B zahlt A zurück
+    else if(g.von === A && g.an === B) netto += b;  // A zahlt B zurück
+  });
+  return { A: ad[0], B: ad[1], netto: Math.round(netto * 100) / 100 };
+}
+// Aus Betrag und Anteil den Aufteilungstext ableiten (ohne gespeicherten Modus).
+function aufteilungText(a){
+  const betrag = Number(a.betrag) || 0, schuld = Number(a.schuld_anderer) || 0;
+  const zahler = memberById(a.bezahlt_von);
+  const anderer = memberById(derAndere(a.bezahlt_von));
+  if(schuld <= 0.005) return "nur " + (zahler ? esc(zahler.name) : "–");
+  if(Math.abs(schuld - betrag) < 0.005) return "ganz für " + (anderer ? esc(anderer.name) : "–");
+  if(Math.abs(schuld - betrag / 2) < 0.005) return "50/50";
+  return (anderer ? esc(anderer.name) : "der/die andere") + " trägt " + euro(schuld);
+}
+function ausgabeZeile(a){
+  const d = parseYmd(a.datum), zahler = memberById(a.bezahlt_von);
+  return '<button class="aufgabe eintrag" data-act="ausgabe-oeffnen" data-id="' + a.id + '">' +
+    '<span class="wort">' +
+      '<span class="titel">' + esc(a.beschreibung || "Ausgabe") + ' · ' + euro(Number(a.betrag) || 0) + '</span>' +
+      '<span class="meta">' + d.getDate() + "." + (d.getMonth()+1) + "." + d.getFullYear() +
+        ' · bezahlt von ' + (zahler ? esc(zahler.name) : "–") + ' · ' + aufteilungText(a) + '</span>' +
+    '</span></button>';
+}
+function ausgleichZeile(g){
+  const d = parseYmd(g.datum), von = memberById(g.von), an = memberById(g.an);
+  return '<button class="aufgabe eintrag ausgleich" data-act="ausgleich-oeffnen" data-id="' + g.id + '">' +
+    '<span class="wort">' +
+      '<span class="titel">Ausgleich · ' + euro(Number(g.betrag) || 0) + '</span>' +
+      '<span class="meta">' + d.getDate() + "." + (d.getMonth()+1) + "." + d.getFullYear() +
+        ' · ' + (von ? esc(von.name) : "–") + ' → ' + (an ? esc(an.name) : "–") +
+        (g.notiz ? ' · ' + esc(g.notiz) : "") + '</span>' +
+    '</span></button>';
+}
+function geldFehlenHinweis(){
+  return '<div class="agenda" style="max-width:720px"><p class="empty">' +
+    'Für geteilte Ausgaben braucht es zwei Erwachsene im Haushalt. Lege sie in den ' +
+    'Einstellungen unter „Familienmitglieder“ an — ohne das Häkchen „Kind“.</p></div>';
+}
+function geldUebersicht(){
+  if(erwachsene().length < 2) return geldFehlenHinweis();
+  const sal = geldSaldo(), netto = sal.netto, offen = Math.abs(netto) >= 0.005;
+  const saldoText = !offen ? "Alles ausgeglichen"
+    : (netto > 0 ? esc(sal.B.name) + " schuldet " + esc(sal.A.name)
+                 : esc(sal.A.name) + " schuldet " + esc(sal.B.name));
+  const monat = ymd(new Date()).slice(0, 7);
+  const imMonat = state.ausgaben.filter(a => String(a.datum).slice(0, 7) === monat);
+  const summeMonat = imMonat.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+  const summeGesamt = state.ausgaben.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+  const letzte = state.ausgaben.slice(0, 5);
+  return '<div class="agenda" style="max-width:720px">' +
+    '<div class="geldsaldo' + (offen ? " offen" : " ausgeglichen") + '">' +
+      '<span class="gs-label">' + saldoText + '</span>' +
+      '<span class="gs-betrag">' + euro(Math.abs(netto)) + '</span>' +
+      (offen ? '<button class="btn primary" data-act="ausgleich-neu">Begleichen</button>' : "") +
+    '</div>' +
+    '<div class="kacheln">' +
+      kachel("Dieser Monat", euro(summeMonat), imMonat.length + (imMonat.length === 1 ? " Ausgabe" : " Ausgaben")) +
+      kachel("Gesamt erfasst", euro(summeGesamt), state.ausgaben.length + (state.ausgaben.length === 1 ? " Ausgabe" : " Ausgaben")) +
+    '</div>' +
+    '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn primary" data-act="ausgabe-neu" style="flex:0 0 auto">+ Ausgabe</button>' +
+      (state.ausgaben.length || state.ausgleiche.length
+        ? '<button class="btn" data-act="view" data-v="geld-buchungen" style="flex:0 0 auto">Alle Buchungen</button>' : "") +
+    '</div>' +
+    (letzte.length ? '<h4 class="geld-ueber">Zuletzt</h4>' + letzte.map(ausgabeZeile).join("")
+      : '<p class="empty">Noch keine Ausgabe erfasst. Mit + Ausgabe legst du los — der Betrag wird dann auf euch beide aufgeteilt.</p>') +
+  '</div>';
+}
+function geldBuchungen(){
+  if(erwachsene().length < 2) return geldFehlenHinweis();
+  const eintraege = [].concat(
+    state.ausgaben.map(a => ({ datum: a.datum, created: a.created_at || "", html: ausgabeZeile(a) })),
+    state.ausgleiche.map(g => ({ datum: g.datum, created: g.created_at || "", html: ausgleichZeile(g) }))
+  ).sort((x, y) => String(y.datum).localeCompare(String(x.datum)) || String(y.created).localeCompare(String(x.created)));
+  return '<div class="agenda" style="max-width:720px">' +
+    '<button class="btn primary" data-act="ausgabe-neu" style="align-self:flex-start">+ Ausgabe</button>' +
+    (eintraege.length ? eintraege.map(e => e.html).join("")
+      : '<p class="empty">Noch keine Buchungen.</p>') +
+  '</div>';
+}
+
 function rail(){
   const heute = new Date(), morgen = addDays(heute,1);
   const blk = (titel, tag) => {
@@ -4316,6 +4477,135 @@ function dialogTankung(){
   '</form></div>';
 }
 
+/* ---------- Geld: Ausgabe-Dialog ---------- */
+function neueAusgabe(a){
+  const ad = erwachsene();
+  const standard = (ichMember() && ad.some(m => m.id === ichMember())) ? ichMember() : (ad[0] ? ad[0].id : null);
+  if(a){
+    const betrag = Number(a.betrag) || 0, schuld = Number(a.schuld_anderer) || 0;
+    let modus = "betrag";
+    if(Math.abs(schuld - betrag / 2) < 0.005) modus = "halbe";
+    else if(schuld <= 0.005) modus = "ich";
+    else if(Math.abs(schuld - betrag) < 0.005) modus = "anderer";
+    return { id:a.id, beschreibung:a.beschreibung || "", betrag:String(a.betrag), datum:a.datum,
+             bezahlt_von:a.bezahlt_von, modus:modus, eigenbetrag:String(schuld), error:null };
+  }
+  return { id:null, beschreibung:"", betrag:"", datum:ymd(new Date()),
+           bezahlt_von:standard, modus:"halbe", eigenbetrag:"", error:null };
+}
+function ausgabeLesen(){
+  const a = state.ausgabe; if(!a) return;
+  const g = (sel, f) => { const el = $(sel); if(el) a[f] = el.value; };
+  g("#ag-beschreibung","beschreibung"); g("#ag-betrag","betrag"); g("#ag-datum","datum");
+  g("#ag-zahler","bezahlt_von"); g("#ag-eigen","eigenbetrag");
+}
+// Betrag, den der/die andere Erwachsene aus der aktuellen Eingabe trägt.
+function ausgabeSchuld(a){
+  const betrag = kommaZahl(a.betrag) || 0;
+  if(a.modus === "halbe") return Math.round(betrag * 50) / 100;
+  if(a.modus === "ich") return 0;
+  if(a.modus === "anderer") return Math.round(betrag * 100) / 100;
+  const eig = kommaZahl(a.eigenbetrag);
+  return eig == null ? 0 : Math.round(Math.min(Math.max(eig, 0), betrag) * 100) / 100;
+}
+function ausgabeHinweis(a){
+  const betrag = kommaZahl(a.betrag);
+  if(betrag == null || betrag <= 0) return "Betrag vom Beleg eingeben — die Aufteilung rechnet die App.";
+  const schuld = ausgabeSchuld(a);
+  const zahler = memberById(a.bezahlt_von), anderer = memberById(derAndere(a.bezahlt_von));
+  const andN = anderer ? esc(anderer.name) : "der/die andere";
+  if(schuld <= 0.005) return "Nur " + (zahler ? esc(zahler.name) : "Zahler") + " — wird nicht geteilt, ändert den Saldo nicht.";
+  if(Math.abs(schuld - betrag) < 0.005) return andN + " trägt den vollen Betrag (" + euro(betrag) + ").";
+  return andN + " schuldet davon " + euro(schuld) +
+    (a.bezahlt_von === ichMember() ? " an dich." : (zahler ? " an " + esc(zahler.name) + "." : "."));
+}
+function dialogAusgabe(){
+  const a = state.ausgabe, ad = erwachsene();
+  const anderer = memberById(derAndere(a.bezahlt_von));
+  const zahler = memberById(a.bezahlt_von);
+  const chip = (m, label) => '<button type="button" data-act="geld-aufteilung" data-m="' + m + '" aria-pressed="' + (a.modus === m) + '">' + label + '</button>';
+  return '<div class="backdrop" data-act="backdrop"><form class="modal schmal" data-act="ausgabe-speichern">' +
+    '<h2>' + (a.id ? "Ausgabe" : "Neue Ausgabe") + '</h2>' +
+    (a.error ? '<div class="err">' + esc(a.error) + '</div>' : "") +
+    '<div class="field"><label for="ag-beschreibung">Beschreibung</label>' +
+      '<input id="ag-beschreibung" type="text" value="' + esc(a.beschreibung) + '" placeholder="z. B. Einkauf dm" required></div>' +
+    '<div class="row">' +
+      '<div class="field"><label for="ag-betrag">Betrag in €</label>' +
+        '<input id="ag-betrag" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(a.betrag) + '" required></div>' +
+      '<div class="field"><label for="ag-datum">Datum</label>' +
+        '<input id="ag-datum" type="date" value="' + esc(a.datum) + '" required></div>' +
+    '</div>' +
+    (ad.length >= 2
+      ? '<div class="field"><label for="ag-zahler">Bezahlt von</label><select id="ag-zahler">' +
+          ad.map(m => '<option value="' + m.id + '"' + (m.id === a.bezahlt_von ? " selected" : "") + '>' + esc(m.name) + '</option>').join("") +
+        '</select></div>'
+      : "") +
+    '<div class="field"><label>Aufteilung</label>' +
+      '<div class="segment zweizeilig">' +
+        chip("halbe", "50/50") +
+        chip("ich", "nur " + (zahler ? esc(zahler.name) : "ich")) +
+        chip("anderer", "ganz für " + (anderer ? esc(anderer.name) : "andere")) +
+        chip("betrag", "eigener Betrag") +
+      '</div></div>' +
+    (a.modus === "betrag"
+      ? '<div class="field"><label for="ag-eigen">Davon trägt ' + (anderer ? esc(anderer.name) : "der/die andere") + ' (€)</label>' +
+          '<input id="ag-eigen" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(a.eigenbetrag) + '"></div>'
+      : "") +
+    '<span class="hint" id="ag-hinweis">' + ausgabeHinweis(a) + '</span>' +
+    '<div class="actions">' +
+      (a.id ? '<button class="btn danger" type="button" data-act="ausgabe-loeschen">Löschen</button>' : "") +
+      '<span class="spacer"></span>' +
+      '<button class="btn" type="button" data-act="schliessen">Abbrechen</button>' +
+      '<button class="btn primary" type="submit"' + (state.busy ? " disabled" : "") + '>Speichern</button>' +
+    '</div>' +
+  '</form></div>';
+}
+
+/* ---------- Geld: Ausgleich-Dialog (Rückzahlung) ---------- */
+function neuerAusgleich(g){
+  const ad = erwachsene();
+  if(g) return { id:g.id, von:g.von, betrag:String(g.betrag), datum:g.datum, notiz:g.notiz || "", error:null };
+  let von = ad[0] ? ad[0].id : null, betrag = "";
+  const sal = geldSaldo();
+  if(sal && Math.abs(sal.netto) >= 0.005){
+    // Vorschlag: der Schuldner zahlt den offenen Betrag.
+    von = sal.netto > 0 ? sal.B.id : sal.A.id;
+    betrag = String(Math.abs(sal.netto).toFixed(2));
+  }
+  return { id:null, von:von, betrag:betrag, datum:ymd(new Date()), notiz:"", error:null };
+}
+function ausgleichLesen(){
+  const g = state.ausgleich; if(!g) return;
+  const get = (sel, f) => { const el = $(sel); if(el) g[f] = el.value; };
+  get("#al-von","von"); get("#al-betrag","betrag"); get("#al-datum","datum"); get("#al-notiz","notiz");
+}
+function dialogAusgleich(){
+  const g = state.ausgleich, ad = erwachsene();
+  const an = memberById(derAndere(g.von));
+  return '<div class="backdrop" data-act="backdrop"><form class="modal schmal" data-act="ausgleich-speichern">' +
+    '<h2>' + (g.id ? "Ausgleich" : "Begleichen") + '</h2>' +
+    (g.error ? '<div class="err">' + esc(g.error) + '</div>' : "") +
+    '<div class="field"><label for="al-von">Wer zahlt zurück?</label><select id="al-von">' +
+      ad.map(m => '<option value="' + m.id + '"' + (m.id === g.von ? " selected" : "") + '>' + esc(m.name) + '</option>').join("") +
+    '</select></div>' +
+    '<span class="hint">Geht an ' + (an ? esc(an.name) : "den/die andere/n") + '.</span>' +
+    '<div class="row">' +
+      '<div class="field"><label for="al-betrag">Betrag in €</label>' +
+        '<input id="al-betrag" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(g.betrag) + '" required></div>' +
+      '<div class="field"><label for="al-datum">Datum</label>' +
+        '<input id="al-datum" type="date" value="' + esc(g.datum) + '" required></div>' +
+    '</div>' +
+    '<div class="field"><label for="al-notiz">Notiz</label>' +
+      '<input id="al-notiz" type="text" value="' + esc(g.notiz) + '" placeholder="freiwillig"></div>' +
+    '<div class="actions">' +
+      (g.id ? '<button class="btn danger" type="button" data-act="ausgleich-loeschen">Löschen</button>' : "") +
+      '<span class="spacer"></span>' +
+      '<button class="btn" type="button" data-act="schliessen">Abbrechen</button>' +
+      '<button class="btn primary" type="submit"' + (state.busy ? " disabled" : "") + '>Speichern</button>' +
+    '</div>' +
+  '</form></div>';
+}
+
 function autoLesen(){
   const a = state.autoDialog; if(!a) return;
   const g = (sel, f) => { const el = $(sel); if(el) a[f] = el.value; };
@@ -4602,7 +4892,7 @@ function overlayOffen(){
   return !!(state.frage || state.dialog || state.settings || state.importer ||
             state.tagDetail || state.vorlagenListe || state.vorlage || state.suche || state.aufgabe || state.aufgabenTag ||
             state.eintrag || state.listeDialog || state.artikelDialog || state.vorrat || state.gericht || state.zutatDialog ||
-            state.tankung || state.autoDialog || state.planDatum ||
+            state.tankung || state.autoDialog || state.ausgabe || state.ausgleich || state.planDatum ||
             state.planDialog || state.heuteKochen || state.wochenEinkauf || state.wuerfel);
 }
 // Der Chronik-Eintrag wird erst frei, wenn gar nichts mehr offen ist.
@@ -4630,6 +4920,8 @@ function obersteSchliessen(){
   else if(state.planDatum)     state.planDatum = null;
   else if(state.tankung)       state.tankung = null;
   else if(state.autoDialog)    state.autoDialog = null;
+  else if(state.ausgabe)       state.ausgabe = null;
+  else if(state.ausgleich)     state.ausgleich = null;
   else if(state.vorlage)       state.vorlage = null;
   else if(state.vorlagenListe) state.vorlagenListe = false;
   else if(state.settings)      state.settings = false;
@@ -4645,6 +4937,7 @@ function overlaySchliessen(){
   state.aufgabenTag = null;
   state.eintrag = null; state.listeDialog = null; state.artikelDialog = null;
   state.tankung = null; state.autoDialog = null; state.planDatum = null; state.vorrat = null; state.gericht = null; state.zutatDialog = null;
+  state.ausgabe = null; state.ausgleich = null;
   state.planDialog = null; state.heuteKochen = false; state.wochenEinkauf = null; state.wuerfel = null;
   overlayChronikLoesen();
   render();
@@ -4659,6 +4952,7 @@ window.addEventListener("popstate", function(){
     state.aufgabenTag = null;
     state.eintrag = null; state.listeDialog = null; state.artikelDialog = null;
   state.tankung = null; state.autoDialog = null; state.planDatum = null; state.vorrat = null; state.gericht = null; state.zutatDialog = null;
+  state.ausgabe = null; state.ausgleich = null;
   state.planDialog = null; state.heuteKochen = false; state.wochenEinkauf = null; state.wuerfel = null;
     render();
   }
@@ -4705,6 +4999,7 @@ async function aktion(act, el){
       if(["monat","woche","tag"].indexOf(state.view) >= 0) localStorage.setItem("fp.kalenderView", state.view);
       if(["lager","gerichte","zutaten","essen"].indexOf(state.view) >= 0) localStorage.setItem("fp.kuecheView", state.view);
       if(["aufgaben","aufgabenmonat"].indexOf(state.view) >= 0) localStorage.setItem("fp.aufgabenView", state.view);
+      if(["geld","geld-buchungen"].indexOf(state.view) >= 0) localStorage.setItem("fp.geldView", state.view);
       state.kuecheSuche = "";
       return render();
     case "prev":
@@ -4728,6 +5023,7 @@ async function aktion(act, el){
       const b = bereichVon(state.view);
       if(b === "aufgaben"){ state.aufgabe = neueAufgabe(null); overlayOeffnen(); return render(); }
       if(b === "auto"){ state.tankung = neueTankung(null); overlayOeffnen(); return render(); }
+      if(b === "geld"){ state.ausgabe = neueAusgabe(null); overlayOeffnen(); return render(); }
       if(b === "kueche"){
         if(state.view === "gerichte") state.gericht = neuesGericht(null);
         else if(state.view === "essen") state.planDialog = { tag: ymd(planMontag()), mahlzeit:"woche", suche:"" };
@@ -4751,6 +5047,8 @@ async function aktion(act, el){
         state.view = localStorage.getItem("fp.aufgabenView") === "aufgabenmonat" ? "aufgabenmonat" : "aufgaben";
       }else if(b === "auto"){
         state.view = "auto";
+      }else if(b === "geld"){
+        state.view = localStorage.getItem("fp.geldView") === "geld-buchungen" ? "geld-buchungen" : "geld";
       }else if(b === "kueche"){
         const kv = localStorage.getItem("fp.kuecheView");
         state.view = ["gerichte","zutaten","essen"].indexOf(kv) >= 0 ? kv : "lager";
@@ -4872,6 +5170,20 @@ async function aktion(act, el){
       overlayOeffnen(); return render();
     }
     case "auto-loeschen": return autoLoeschen();
+    case "ausgabe-neu": state.ausgabe = neueAusgabe(null); overlayOeffnen(); return render();
+    case "ausgabe-oeffnen": {
+      const a = state.ausgaben.find(x => x.id === el.dataset.id); if(!a) return;
+      state.ausgabe = neueAusgabe(a); overlayOeffnen(); return render();
+    }
+    case "ausgabe-loeschen": return ausgabeLoeschen();
+    case "geld-aufteilung":
+      ausgabeLesen(); state.ausgabe.modus = el.dataset.m; return render();
+    case "ausgleich-neu": state.ausgleich = neuerAusgleich(null); overlayOeffnen(); return render();
+    case "ausgleich-oeffnen": {
+      const g = state.ausgleiche.find(x => x.id === el.dataset.id); if(!g) return;
+      state.ausgleich = neuerAusgleich(g); overlayOeffnen(); return render();
+    }
+    case "ausgleich-loeschen": return ausgleichLoeschen();
     case "liste-neu": return listeAnlegen();
     case "liste-bearbeiten": {
       const l = aktiveListe(); if(!l) return;
@@ -5130,6 +5442,8 @@ document.addEventListener("submit", async function(e){
     if(act === "vorlage-speichern") return await vorlageSpeichern();
     if(act === "tankung-speichern") return await tankungSpeichern();
     if(act === "auto-speichern")    return await autoSpeichern();
+    if(act === "ausgabe-speichern") return await ausgabeSpeichern();
+    if(act === "ausgleich-speichern")return await ausgleichSpeichern();
     if(act === "suchen")            return await suchen();
     if(act === "login")             return await anmelden();
     if(act === "speichern")         return await terminSpeichern();
@@ -5140,6 +5454,15 @@ document.addEventListener("submit", async function(e){
     state.authError = (err && err.message) ? err.message : String(err);
     render();
   }
+});
+
+// Ändert sich im Ausgabe-Dialog der Zahler oder der Betrag, soll die
+// Aufteilungs-Vorschau sofort stimmen (die Namen hängen am Zahler). Für
+// Auswahlfelder ist „change“ der richtige Moment — ein Klick käme zu früh.
+document.addEventListener("change", function(e){
+  const el = e.target;
+  if(state.ausgabe && (el.id === "ag-zahler" || el.id === "ag-betrag")){ ausgabeLesen(); render(); }
+  else if(state.ausgleich && el.id === "al-von"){ ausgleichLesen(); render(); }
 });
 
 /* ---------------------------------------------------------
@@ -6258,6 +6581,79 @@ async function autoLoeschen(){
     state.autoDialog = null; chronikPruefen();
     if(state.autoAktiv === a.id) state.autoAktiv = null;
     await autosLaden(); datenSichern();
+  }catch(err){ setToast(fehlerText(err)); }
+  render();
+}
+
+async function ausgabeSpeichern(){
+  if(state.busy) return;
+  ausgabeLesen();
+  const a = state.ausgabe; if(!a) return;
+  const betrag = kommaZahl(a.betrag);
+  if(!a.beschreibung.trim()){ a.error = "Bitte eine Beschreibung angeben."; return render(); }
+  if(betrag == null || betrag <= 0){ a.error = "Bitte einen Betrag größer als 0 angeben."; return render(); }
+  if(!a.bezahlt_von){ a.error = "Wer hat bezahlt?"; return render(); }
+  a.error = null;
+  const zeile = { beschreibung:a.beschreibung.trim(), betrag:Math.round(betrag*100)/100, datum:a.datum,
+                  bezahlt_von:a.bezahlt_von, schuld_anderer:ausgabeSchuld(a) };
+  state.busy = true; render();
+  try{
+    const r = a.id
+      ? await sb.from("ausgaben").update(zeile).eq("id", a.id)
+      : await sb.from("ausgaben").insert(Object.assign({ household_id: state.membership.household_id,
+          erstellt_von: state.session.user.id }, zeile));
+    if(r.error) throw r.error;
+    state.ausgabe = null; chronikPruefen();
+    await ausgabenLaden(); datenSichern();
+  }catch(err){ setToast(fehlerText(err)); }
+  state.busy = false; render();
+}
+async function ausgabeLoeschen(){
+  const a = state.ausgabe; if(!a || !a.id) return;
+  const ja = await frage({ titel:"Ausgabe löschen?", text:"Der Saldo rechnet sich danach neu.",
+                           knopf:"Löschen", gefahr:true });
+  if(!ja) return;
+  try{
+    const r = await sb.from("ausgaben").delete().eq("id", a.id);
+    if(r.error) throw r.error;
+    state.ausgabe = null; chronikPruefen();
+    await ausgabenLaden(); datenSichern();
+  }catch(err){ setToast(fehlerText(err)); }
+  render();
+}
+async function ausgleichSpeichern(){
+  if(state.busy) return;
+  ausgleichLesen();
+  const g = state.ausgleich; if(!g) return;
+  const betrag = kommaZahl(g.betrag);
+  if(!g.von){ g.error = "Wer zahlt zurück?"; return render(); }
+  if(betrag == null || betrag <= 0){ g.error = "Bitte einen Betrag größer als 0 angeben."; return render(); }
+  const an = derAndere(g.von);
+  if(!an){ g.error = "Für einen Ausgleich braucht es zwei Erwachsene."; return render(); }
+  g.error = null;
+  const zeile = { von:g.von, an:an, betrag:Math.round(betrag*100)/100, datum:g.datum, notiz:(g.notiz||"").trim() };
+  state.busy = true; render();
+  try{
+    const r = g.id
+      ? await sb.from("ausgleiche").update(zeile).eq("id", g.id)
+      : await sb.from("ausgleiche").insert(Object.assign({ household_id: state.membership.household_id,
+          erstellt_von: state.session.user.id }, zeile));
+    if(r.error) throw r.error;
+    state.ausgleich = null; chronikPruefen();
+    await ausgabenLaden(); datenSichern();
+  }catch(err){ setToast(fehlerText(err)); }
+  state.busy = false; render();
+}
+async function ausgleichLoeschen(){
+  const g = state.ausgleich; if(!g || !g.id) return;
+  const ja = await frage({ titel:"Ausgleich löschen?", text:"Der Saldo rechnet sich danach neu.",
+                           knopf:"Löschen", gefahr:true });
+  if(!ja) return;
+  try{
+    const r = await sb.from("ausgleiche").delete().eq("id", g.id);
+    if(r.error) throw r.error;
+    state.ausgleich = null; chronikPruefen();
+    await ausgabenLaden(); datenSichern();
   }catch(err){ setToast(fehlerText(err)); }
   render();
 }
