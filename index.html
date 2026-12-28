@@ -577,6 +577,37 @@ button.pill:hover{filter:brightness(1.08)}
 .geldbericht .gb-titel{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .geldbericht .gb-zeile{font-size:15px;font-weight:600}
 .geldbericht .gb-saldo{font-size:13.5px;color:var(--muted)}
+/* PDF-/Druckansicht des Monatsberichts (A4). Nur beim Drucken sichtbar;
+   bewusst feste helle Farben, unabhängig vom Dunkelmodus der App. */
+#druck{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{background:#fff !important;margin:0}
+  body > *:not(#druck){display:none !important}
+  #druck{display:block;color:#1a221e;font:11px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #druck h1{font-size:18px;margin:0}
+  #druck h2{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#5a6b60;margin:14px 0 5px;border-bottom:1px solid #d7ded8;padding-bottom:3px}
+  #druck .d-kopf{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #2F6B4F;padding-bottom:8px}
+  #druck .d-sub{font-size:11px;color:#5a6b60;margin-top:3px}
+  #druck .d-monat{font-size:20px;font-weight:800;color:#2F6B4F;white-space:nowrap;margin-left:12px}
+  #druck .d-kacheln{display:flex;gap:12px;margin-top:12px}
+  #druck .d-kachel{flex:1;border:1px solid #d7ded8;border-radius:8px;padding:9px 11px}
+  #druck .d-kachel > span{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#5a6b60}
+  #druck .d-kachel > b{display:block;font-size:19px;margin-top:3px;font-variant-numeric:tabular-nums}
+  #druck .d-kachel > small{color:#5a6b60}
+  #druck .d-saldo{list-style:none;margin:4px 0 0;padding:0}
+  #druck .d-saldo li{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:1px 0}
+  #druck .d-saldo li b{font-variant-numeric:tabular-nums}
+  #druck .d-saldo li.aus{color:#2F6B4F;font-weight:700}
+  #druck table.d-tab{width:100%;border-collapse:collapse;font-size:10.5px;margin:0}
+  #druck .d-tab th{text-align:left;color:#5a6b60;font-weight:600;border-bottom:1px solid #c7d0c8;padding:3px 6px}
+  #druck .d-tab td{padding:3px 6px;border-bottom:1px solid #ecefe9}
+  #druck .d-tab .pb{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #druck .d-tab .pz{text-align:right;white-space:nowrap}
+  #druck .d-tab .pd{white-space:nowrap}
+  #druck .d-tab tr{page-break-inside:avoid}
+  #druck .d-fuss{margin-top:14px;border-top:1px solid #d7ded8;padding-top:5px;font-size:9px;color:#8a968d;text-align:center}
+}
 /* Kategorie-Pille in einer Buchung + optional-Hinweis im Dialog. */
 .gb-kat{display:inline-block;margin-right:7px;padding:1px 7px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--text);vertical-align:1px}
 .field label .opt{font-weight:400;color:var(--muted)}
@@ -808,7 +839,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_7X04K5m2J-crpHzkRTStCg_MplddGLp";
 
 // Öffentlicher Teil des Schlüsselpaars für Erinnerungen. Darf im Code
 // stehen — der private Teil liegt ausschließlich in Supabase.
-const FASSUNG = "2026-12-28 21:33";
+const FASSUNG = "2026-12-28 21:56";
 const VAPID_PUBLIC = "BFvl1gLrbc_HoFw_yD8gTfmtCpvDTQZy8vKYgSfKQD1uKkktT9vFU_YaIMOkAS7Z5iKYSecRctfXHQsZuSg4ZkM";
 
 /* =========================================================
@@ -3770,6 +3801,8 @@ function geldMonate(){
       '<span class="gb-zeile">' + esc(geldMonatLabel(monat)) + ': ' + imMonat.length +
         (imMonat.length === 1 ? " Ausgabe" : " Ausgaben") + ' über ' + euro(summe) + '</span>' +
       '<span class="gb-saldo">Saldo: ' + geldSaldoKurz() + '</span>' +
+      '<div class="row" style="justify-content:flex-start;margin-top:8px">' +
+        '<button class="btn" data-act="geld-pdf" style="flex:0 0 auto">Monat als PDF</button></div>' +
     '</div>';
 
   return '<div class="agenda" style="max-width:720px">' +
@@ -3827,6 +3860,72 @@ function geldExport(){
   document.body.appendChild(a); a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
   setToast("CSV exportiert.");
+}
+// Monatsbericht als PDF: baut eine druckfertige A4-Seite (#druck) und ruft
+// den Druck-Dialog auf — dort „Als PDF speichern“. Gedruckt wird der in der
+// Monate-Ansicht gewählte Monat.
+function geldPdfMonat(){
+  const monat = state.geldMonat || ymd(new Date()).slice(0, 7);
+  const imMonat = state.ausgaben
+    .filter(a => String(a.datum).slice(0, 7) === monat)
+    .sort((x, y) => String(x.datum).localeCompare(String(y.datum)) ||
+      String(x.created_at || "").localeCompare(String(y.created_at || "")));
+  if(!imMonat.length){ setToast("Für diesen Monat gibt es keine Ausgaben."); return; }
+  const augImMonat = state.ausgleiche
+    .filter(g => String(g.datum).slice(0, 7) === monat)
+    .sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
+  const summe = imMonat.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+
+  const grp = {};
+  imMonat.forEach(a => { const k = (a.kategorie || "").trim() || "Ohne Kategorie"; grp[k] = (grp[k] || 0) + (Number(a.betrag) || 0); });
+  const katZeilen = Object.keys(grp).sort((x, y) => grp[y] - grp[x]).map(k => {
+    const anteil = summe > 0 ? Math.round(grp[k] / summe * 100) : 0;
+    return '<tr><td>' + esc(k) + '</td><td class="pz">' + anteil + ' %</td><td class="pb">' + euro(grp[k]) + '</td></tr>';
+  }).join("");
+
+  const paare = geldSchulden();
+  const saldo = paare.length
+    ? paare.map(p => '<li><span>' + esc(p.schuldner.name) + ' → ' + esc(p.glaeubiger.name) + '</span><b>' + euro(p.betrag) + '</b></li>').join("")
+    : '<li class="aus">Alles ausgeglichen</li>';
+
+  const ausgabenZeilen = imMonat.map(a => {
+    const zahler = a.aus_gemeinschaft ? esc(KONTO_NAME) : (memberById(a.bezahlt_von) ? esc(memberById(a.bezahlt_von).name) : "–");
+    const kat = (a.kategorie || "").trim();
+    return '<tr><td class="pd">' + geldDatum(parseYmd(a.datum)) + '</td><td>' + esc(a.beschreibung || "") + '</td><td>' +
+      zahler + '</td><td>' + aufteilungText(a) + '</td><td>' + (kat ? esc(kat) : "—") + '</td><td class="pb">' + euro(Number(a.betrag) || 0) + '</td></tr>';
+  }).join("");
+
+  const augZeilen = augImMonat.map(g =>
+    '<tr><td class="pd">' + geldDatum(parseYmd(g.datum)) + '</td><td>' + esc(parteiName(ausgleichVon(g))) + ' → ' +
+      esc(parteiName(ausgleichAn(g))) + (g.notiz ? ' · ' + esc(g.notiz) : "") + '</td><td class="pb">' + euro(Number(g.betrag) || 0) + '</td></tr>').join("");
+
+  const hh = (state.household && state.household.name) ? esc(state.household.name) : "Haushalt";
+  const html =
+    '<div class="d-kopf"><div><h1>Geld — Monatsbericht</h1>' +
+      '<div class="d-sub">' + hh + ' · erstellt am ' + geldDatum(new Date()) + '</div></div>' +
+      '<div class="d-monat">' + esc(geldMonatLabel(monat)) + '</div></div>' +
+    '<div class="d-kacheln">' +
+      '<div class="d-kachel"><span>Ausgaben im Monat</span><b>' + euro(summe) + '</b>' +
+        '<small>' + imMonat.length + (imMonat.length === 1 ? " Ausgabe" : " Ausgaben") + '</small></div>' +
+      '<div class="d-kachel"><span>Aktueller Saldo</span><ul class="d-saldo">' + saldo + '</ul></div>' +
+    '</div>' +
+    '<h2>Nach Kategorie</h2>' +
+    '<table class="d-tab"><thead><tr><th>Kategorie</th><th class="pz">Anteil</th><th class="pb">Betrag</th></tr></thead><tbody>' + katZeilen + '</tbody></table>' +
+    '<h2>Ausgaben</h2>' +
+    '<table class="d-tab"><thead><tr><th>Datum</th><th>Beschreibung</th><th>Bezahlt von</th><th>Aufteilung</th><th>Kategorie</th><th class="pb">Betrag</th></tr></thead><tbody>' + ausgabenZeilen + '</tbody></table>' +
+    (augZeilen ? '<h2>Ausgleiche</h2><table class="d-tab"><thead><tr><th>Datum</th><th>Vorgang</th><th class="pb">Betrag</th></tr></thead><tbody>' + augZeilen + '</tbody></table>' : "") +
+    '<div class="d-fuss">Familienplaner · ' + esc(geldMonatLabel(monat)) + ' · ' + hh + '</div>';
+
+  const vorher = document.getElementById("druck");
+  if(vorher) vorher.remove();
+  const el = document.createElement("div");
+  el.id = "druck";
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  const weg = () => { const d = document.getElementById("druck"); if(d) d.remove(); window.removeEventListener("afterprint", weg); };
+  window.addEventListener("afterprint", weg);
+  setTimeout(weg, 60000); // Sicherheitsnetz, falls afterprint ausbleibt
+  window.print();
 }
 
 function rail(){
@@ -5507,6 +5606,7 @@ async function aktion(act, el){
     }
     case "ausgleich-loeschen": return ausgleichLoeschen();
     case "geld-export": return geldExport();
+    case "geld-pdf": return geldPdfMonat();
     case "liste-neu": return listeAnlegen();
     case "liste-bearbeiten": {
       const l = aktiveListe(); if(!l) return;
