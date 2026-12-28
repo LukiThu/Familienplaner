@@ -572,6 +572,11 @@ button.pill:hover{filter:brightness(1.08)}
 .schuldzeile .sz-text{font-size:15px}
 .schuldzeile .sz-betrag{margin-left:auto;font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
 .schuldzeile .btn{flex:0 0 auto}
+/* Monatsbericht-Karte in der Monatsansicht. */
+.geldbericht{display:flex;flex-direction:column;gap:4px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.geldbericht .gb-titel{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.geldbericht .gb-zeile{font-size:15px;font-weight:600}
+.geldbericht .gb-saldo{font-size:13.5px;color:var(--muted)}
 /* Kategorie-Pille in einer Buchung + optional-Hinweis im Dialog. */
 .gb-kat{display:inline-block;margin-right:7px;padding:1px 7px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--text);vertical-align:1px}
 .field label .opt{font-weight:400;color:var(--muted)}
@@ -803,7 +808,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_7X04K5m2J-crpHzkRTStCg_MplddGLp";
 
 // Öffentlicher Teil des Schlüsselpaars für Erinnerungen. Darf im Code
 // stehen — der private Teil liegt ausschließlich in Supabase.
-const FASSUNG = "2026-12-27 21:25";
+const FASSUNG = "2026-12-28 21:33";
 const VAPID_PUBLIC = "BFvl1gLrbc_HoFw_yD8gTfmtCpvDTQZy8vKYgSfKQD1uKkktT9vFU_YaIMOkAS7Z5iKYSecRctfXHQsZuSg4ZkM";
 
 /* =========================================================
@@ -2220,6 +2225,8 @@ function render(){
       try{ if(fokus.a != null) el.setSelectionRange(fokus.a, fokus.b); }catch(_){}
     }
   }
+  // Zurück-Taste: Trap-Eintrag passend zum aktuellen Stand setzen/abräumen.
+  trapSync();
 }
 function focusFirst(){
   const el = $("#app input, #app button.primary");
@@ -3511,20 +3518,20 @@ function derAndere(memberId){
   const o = erwachsene().find(m => m.id !== memberId);
   return o ? o.id : null;
 }
-// Das Gemeinschaftskonto (N26) ist neben den beiden Erwachsenen die dritte
+// Das Gemeinschaftskonto ist neben den beiden Erwachsenen die dritte
 // Partei. Es wird mit einer festen Kennung geführt, nicht als Mitglied.
-const N26 = "__n26";
+const KONTO = "__konto";
 const KONTO_NAME = "DKB";
-function istKonto(id){ return id === N26; }
+function istKonto(id){ return id === KONTO; }
 function parteiName(id){ return istKonto(id) ? KONTO_NAME : (memberById(id) ? memberById(id).name : "–"); }
 // Alle Parteien: beide Erwachsene und das Konto.
 function parteien(){
   const ad = erwachsene();
   if(ad.length < 2) return [];
-  return [ad[0], ad[1], { id: N26, name: KONTO_NAME, konto: true }];
+  return [ad[0], ad[1], { id: KONTO, name: KONTO_NAME, konto: true }];
 }
-function ausgleichVon(g){ return g.von_konto ? N26 : g.von; }
-function ausgleichAn(g){ return g.an_konto ? N26 : g.an; }
+function ausgleichVon(g){ return g.von_konto ? KONTO : g.von; }
+function ausgleichAn(g){ return g.an_konto ? KONTO : g.an; }
 
 // Netto-Schulden zwischen allen Parteien. net[G][S] = Betrag, den S dem G
 // schuldet. Ausgaben vom Konto werden 50/50 gegen die beiden Erwachsenen
@@ -3539,8 +3546,8 @@ function geldNetto(){
     const betrag = Number(a.betrag) || 0;
     if(a.aus_gemeinschaft){
       const haelfte = Math.round(betrag * 50) / 100;
-      net[N26][ad[0].id] += haelfte;
-      net[N26][ad[1].id] += Math.round((betrag - haelfte) * 100) / 100;
+      net[KONTO][ad[0].id] += haelfte;
+      net[KONTO][ad[1].id] += Math.round((betrag - haelfte) * 100) / 100;
     } else {
       const payer = a.bezahlt_von, other = derAndere(payer);
       const s = Number(a.schuld_anderer) || 0;
@@ -3557,7 +3564,7 @@ function geldNetto(){
 function kontoOffen(adultId){
   const net = geldNetto();
   if(!net) return 0;
-  const v = (net[N26][adultId] || 0) - (net[adultId] ? (net[adultId][N26] || 0) : 0);
+  const v = (net[KONTO][adultId] || 0) - (net[adultId] ? (net[adultId][KONTO] || 0) : 0);
   return Math.max(0, Math.round(v * 100) / 100);
 }
 // Offene Paare: Schuldner → Gläubiger mit Betrag (nur was ≠ 0 ist).
@@ -3656,13 +3663,12 @@ function geldUebersicht(){
       kachel("Dieser Monat", euro(summeMonat), imMonat.length + (imMonat.length === 1 ? " Ausgabe" : " Ausgaben")) +
       kachel("Gesamt erfasst", euro(summeGesamt), state.ausgaben.length + (state.ausgaben.length === 1 ? " Ausgabe" : " Ausgaben")) +
     '</div>' +
-    '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
-      '<button class="btn primary" data-act="ausgabe-neu" style="flex:0 0 auto">+ Ausgabe</button>' +
-      (state.ausgaben.length || state.ausgleiche.length
-        ? '<button class="btn" data-act="view" data-v="geld-buchungen" style="flex:0 0 auto">Alle Buchungen</button>' : "") +
-    '</div>' +
+    (state.ausgaben.length || state.ausgleiche.length
+      ? '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
+          '<button class="btn" data-act="view" data-v="geld-buchungen" style="flex:0 0 auto">Alle Buchungen</button>' +
+        '</div>' : "") +
     (letzte.length ? '<h4 class="geld-ueber">Zuletzt</h4>' + letzte.map(ausgabeZeile).join("")
-      : '<p class="empty">Noch keine Ausgabe erfasst. Mit + Ausgabe legst du los — der Betrag wird dann auf euch beide aufgeteilt.</p>') +
+      : '<p class="empty">Noch keine Ausgabe erfasst. Mit dem + legst du los — der Betrag wird dann auf euch beide aufgeteilt.</p>') +
   '</div>';
 }
 function geldBuchungen(){
@@ -3672,8 +3678,10 @@ function geldBuchungen(){
     state.ausgleiche.map(g => ({ datum: g.datum, created: g.created_at || "", html: ausgleichZeile(g) }))
   ).sort((x, y) => String(y.datum).localeCompare(String(x.datum)) || String(y.created).localeCompare(String(x.created)));
   return '<div class="agenda" style="max-width:720px">' +
-    '<button class="btn primary" data-act="ausgabe-neu" style="align-self:flex-start">+ Ausgabe</button>' +
-    (eintraege.length ? eintraege.map(e => e.html).join("")
+    (eintraege.length
+      ? '<div class="row" style="justify-content:flex-start">' +
+          '<button class="btn" data-act="geld-export" style="flex:0 0 auto">Exportieren (CSV)</button></div>' +
+        eintraege.map(e => e.html).join("")
       : '<p class="empty">Noch keine Buchungen.</p>') +
   '</div>';
 }
@@ -3686,8 +3694,7 @@ function geldMonate(){
   if(erwachsene().length < 2) return geldFehlenHinweis();
   if(!state.ausgaben.length)
     return '<div class="agenda" style="max-width:720px">' +
-      '<button class="btn primary" data-act="ausgabe-neu" style="align-self:flex-start">+ Ausgabe</button>' +
-      '<p class="empty">Noch keine Ausgabe erfasst — mit + Ausgabe legst du los.</p></div>';
+      '<p class="empty">Noch keine Ausgabe erfasst — mit dem + legst du los.</p></div>';
 
   const kat = state.geldKat;
   const hatOhne = state.ausgaben.some(a => !(a.kategorie || "").trim());
@@ -3758,14 +3765,68 @@ function geldMonate(){
     if(zeilen) katBlock = '<h4 class="geld-ueber">Nach Kategorie</h4><div class="gm-katliste">' + zeilen + '</div>';
   }
 
+  const bericht = '<div class="geldbericht">' +
+      '<span class="gb-titel">Monatsbericht</span>' +
+      '<span class="gb-zeile">' + esc(geldMonatLabel(monat)) + ': ' + imMonat.length +
+        (imMonat.length === 1 ? " Ausgabe" : " Ausgaben") + ' über ' + euro(summe) + '</span>' +
+      '<span class="gb-saldo">Saldo: ' + geldSaldoKurz() + '</span>' +
+    '</div>';
+
   return '<div class="agenda" style="max-width:720px">' +
-    filter + gesamtZeile + schalter +
+    filter + gesamtZeile + schalter + bericht +
     '<div class="gm-summe"><span>Summe ' + esc(geldMonatLabel(monat)) + '</span><b>' + euro(summe) + '</b>' +
       '<span class="gm-sub">' + imMonat.length + (imMonat.length === 1 ? " Ausgabe" : " Ausgaben") + '</span></div>' +
     katBlock +
     '<h4 class="geld-ueber">Ausgaben</h4>' +
     imMonat.map(ausgabeZeile).join("") +
   '</div>';
+}
+// Kurzfassung des aktuellen Saldos für den Monatsbericht in der App.
+function geldSaldoKurz(){
+  const paare = geldSchulden();
+  return paare.length
+    ? paare.map(p => esc(p.schuldner.name) + " → " + esc(p.glaeubiger.name) + " " + euro(p.betrag)).join(" · ")
+    : "Alles ausgeglichen";
+}
+// Ein CSV-Feld sauber einpacken (Semikolon/Anführungszeichen/Zeilenumbruch).
+function csvFeld(v){
+  const s = String(v == null ? "" : v);
+  return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function geldBetragCsv(n){ return (Number(n) || 0).toFixed(2).replace(".", ","); }
+// Alle Buchungen als CSV herunterladen — Semikolon + UTF-8-BOM, damit
+// LibreOffice/Excel die Umlaute und Spalten direkt richtig öffnen.
+function geldExport(){
+  const kopf = ["Datum", "Typ", "Beschreibung", "Betrag (€)", "Bezahlt von / Von", "An", "Aufteilung", "Kategorie", "Notiz"];
+  const zeilen = [];
+  state.ausgaben.forEach(a => {
+    const zahler = a.aus_gemeinschaft ? KONTO_NAME : (memberById(a.bezahlt_von) ? memberById(a.bezahlt_von).name : "");
+    let auf;
+    if(a.aus_gemeinschaft){ auf = "50/50"; }
+    else {
+      const betrag = Number(a.betrag) || 0, schuld = Number(a.schuld_anderer) || 0;
+      const andN = (memberById(derAndere(a.bezahlt_von)) || {}).name || "andere";
+      if(schuld <= 0.005) auf = "nur " + zahler;
+      else if(Math.abs(schuld - betrag) < 0.005) auf = "ganz für " + andN;
+      else if(Math.abs(schuld - betrag / 2) < 0.005) auf = "50/50";
+      else auf = andN + " trägt " + geldBetragCsv(schuld) + " €";
+    }
+    zeilen.push([a.datum, "Ausgabe", a.beschreibung || "", geldBetragCsv(a.betrag), zahler, "", auf, (a.kategorie || "").trim(), ""]);
+  });
+  state.ausgleiche.forEach(g => {
+    zeilen.push([g.datum, "Ausgleich", "Rückzahlung", geldBetragCsv(g.betrag),
+      parteiName(ausgleichVon(g)), parteiName(ausgleichAn(g)), "", "", g.notiz || ""]);
+  });
+  zeilen.sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+  if(!zeilen.length){ setToast("Noch nichts zu exportieren."); return; }
+  const csv = "\uFEFF" + [kopf].concat(zeilen).map(r => r.map(csvFeld).join(";")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "familienplaner-geld-" + ymd(new Date()) + ".csv";
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+  setToast("CSV exportiert.");
 }
 
 function rail(){
@@ -4361,12 +4422,22 @@ function namenVorschlaege(eingabe){
     .sort((a, b) => (suchText(a).indexOf(such) === 0 ? 0 : 1) - (suchText(b).indexOf(such) === 0 ? 0 : 1) || a.localeCompare(b, "de"))
     .slice(0, 6);
 }
+// Bisher genutzte Kategorien, die zur Eingabe passen (gleiche Mechanik wie
+// die Einkaufsliste, nur mit anderer Quelle).
+function kategorieVorschlaege(eingabe){
+  const such = suchText(String(eingabe).trim());
+  if(!such) return [];
+  return geldKategorien()
+    .filter(k => suchText(k).indexOf(such) >= 0 && suchText(k) !== such)
+    .sort((a, b) => (suchText(a).indexOf(such) === 0 ? 0 : 1) - (suchText(b).indexOf(such) === 0 ? 0 : 1) || a.localeCompare(b, "de"))
+    .slice(0, 6);
+}
 // Nur das Kästchen unter dem Feld wird neu gebaut — kein render(),
 // sonst verliert das Handy die Tastatur.
 function vorschlaegeZeigen(feld){
   vorschlaegeWeg();
   const anker = feld.closest(".vorschlag-anker"); if(!anker) return;
-  const liste = namenVorschlaege(feld.value);
+  const liste = feld.id === "ag-kategorie" ? kategorieVorschlaege(feld.value) : namenVorschlaege(feld.value);
   if(!liste.length) return;
   anker.insertAdjacentHTML("beforeend", '<div class="vorschlaege" role="listbox">' +
     liste.map(n => '<button type="button" data-act="vorschlag" data-name="' + esc(n) + '">' + esc(n) + '</button>').join("") + '</div>');
@@ -4681,7 +4752,7 @@ function neueAusgabe(a){
   if(a){
     if(a.aus_gemeinschaft){
       return { id:a.id, beschreibung:a.beschreibung || "", betrag:String(a.betrag), datum:a.datum,
-               bezahlt_von:N26, modus:"halbe", eigenbetrag:"", kategorie:a.kategorie || "", error:null };
+               bezahlt_von:KONTO, modus:"halbe", eigenbetrag:"", kategorie:a.kategorie || "", error:null };
     }
     const betrag = Number(a.betrag) || 0, schuld = Number(a.schuld_anderer) || 0;
     let modus = "betrag";
@@ -4711,7 +4782,7 @@ function ausgabeSchuld(a){
 }
 function ausgabeHinweis(a){
   const betrag = kommaZahl(a.betrag);
-  if(a.bezahlt_von === N26){
+  if(a.bezahlt_von === KONTO){
     const ad = erwachsene();
     if(betrag == null || betrag <= 0) return "Vom " + KONTO_NAME + " bezahlt — wird 50/50 getragen.";
     const h = Math.round(betrag * 50) / 100;
@@ -4729,7 +4800,7 @@ function ausgabeHinweis(a){
 }
 function dialogAusgabe(){
   const a = state.ausgabe, ad = erwachsene();
-  const istN26 = a.bezahlt_von === N26;
+  const kontoZahlt = a.bezahlt_von === KONTO;
   const anderer = memberById(derAndere(a.bezahlt_von));
   const zahler = memberById(a.bezahlt_von);
   const chip = (m, label) => '<button type="button" data-act="geld-aufteilung" data-m="' + m + '" aria-pressed="' + (a.modus === m) + '">' + label + '</button>';
@@ -4747,10 +4818,10 @@ function dialogAusgabe(){
     (ad.length >= 2
       ? '<div class="field"><label for="ag-zahler">Bezahlt von</label><select id="ag-zahler">' +
           ad.map(m => '<option value="' + m.id + '"' + (m.id === a.bezahlt_von ? " selected" : "") + '>' + esc(m.name) + '</option>').join("") +
-          '<option value="' + N26 + '"' + (istN26 ? " selected" : "") + '>' + esc(KONTO_NAME) + ' (Gemeinschaftskonto)</option>' +
+          '<option value="' + KONTO + '"' + (kontoZahlt ? " selected" : "") + '>' + esc(KONTO_NAME) + ' (Gemeinschaftskonto)</option>' +
         '</select></div>'
       : "") +
-    (istN26 ? "" :
+    (kontoZahlt ? "" :
       '<div class="field"><label>Aufteilung</label>' +
       '<div class="segment zweizeilig">' +
         chip("halbe", "50/50") +
@@ -4758,14 +4829,13 @@ function dialogAusgabe(){
         chip("anderer", "ganz für " + (anderer ? esc(anderer.name) : "andere")) +
         chip("betrag", "eigener Betrag") +
       '</div></div>') +
-    (!istN26 && a.modus === "betrag"
+    (!kontoZahlt && a.modus === "betrag"
       ? '<div class="field"><label for="ag-eigen">Davon trägt ' + (anderer ? esc(anderer.name) : "der/die andere") + ' (€)</label>' +
           '<input id="ag-eigen" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(a.eigenbetrag) + '"></div>'
       : "") +
     '<span class="hint" id="ag-hinweis">' + ausgabeHinweis(a) + '</span>' +
     '<div class="field"><label for="ag-kategorie">Kategorie <span class="opt">(optional)</span></label>' +
-      '<input id="ag-kategorie" type="text" list="ag-katliste" value="' + esc(a.kategorie || "") + '" placeholder="z. B. Sommerurlaub" autocomplete="off">' +
-      '<datalist id="ag-katliste">' + geldKategorien().map(k => '<option value="' + esc(k) + '"></option>').join("") + '</datalist>' +
+      '<span class="vorschlag-anker"><input id="ag-kategorie" data-vorschlag type="text" value="' + esc(a.kategorie || "") + '" placeholder="z. B. Sommerurlaub" autocomplete="off" enterkeyhint="done"></span>' +
     '</div>' +
     '<div class="actions">' +
       (a.id ? '<button class="btn danger" type="button" data-act="ausgabe-loeschen">Löschen</button>' : "") +
@@ -4805,8 +4875,8 @@ function dialogAusgleich(){
   const anOptionen = parteien().filter(p => p.id !== g.von);
   const anSel = (g.an && g.an !== g.von && anOptionen.some(p => p.id === g.an))
     ? g.an : (anOptionen[0] ? anOptionen[0].id : null);
-  const anN26 = anSel === N26;
-  const offenKonto = anN26 ? kontoOffen(g.von) : null;
+  const anKonto = anSel === KONTO;
+  const offenKonto = anKonto ? kontoOffen(g.von) : null;
   return '<div class="backdrop" data-act="backdrop"><form class="modal schmal" data-act="ausgleich-speichern">' +
     '<h2>' + (g.id ? "Ausgleich" : "Begleichen") + '</h2>' +
     (g.error ? '<div class="err">' + esc(g.error) + '</div>' : "") +
@@ -4818,7 +4888,7 @@ function dialogAusgleich(){
         anOptionen.map(p => '<option value="' + p.id + '"' + (p.id === anSel ? " selected" : "") + '>' + esc(p.name) + '</option>').join("") +
       '</select></div>' +
     '</div>' +
-    (anN26 ? '<span class="hint">Einzahlung aufs ' + esc(KONTO_NAME) + '. ' +
+    (anKonto ? '<span class="hint">Einzahlung aufs ' + esc(KONTO_NAME) + '. ' +
         (offenKonto > 0.005 ? esc(parteiName(g.von)) + " schuldet dem Konto aktuell " + euro(offenKonto) + "."
                             : esc(parteiName(g.von)) + " schuldet dem Konto aktuell nichts.") + '</span>' : "") +
     '<div class="row">' +
@@ -5105,21 +5175,18 @@ function neuerDialog(datum, ev, occ){
 }
 
 /* =========================================================
-   10. Zurück-Taste: schließt den Dialog statt die Seite zu verlassen
-   ========================================================= */
-let dialogInChronik = false;
+   10. Zurück-Taste (Android & PWA): schließt zuerst einen offenen
+   Dialog, führt sonst von einer Unteransicht zurück zur Kalender-
+   Startansicht und verlässt die App erst von dort.
 
-// Beim Öffnen einen Eintrag anlegen — die Adresse bleibt unverändert.
-function overlayOeffnen(){
-  if(!dialogInChronik){
-    try{ history.pushState({ fpDialog:true }, ""); dialogInChronik = true; }
-    catch(e){ /* ohne Chronik funktioniert alles weiter, nur ohne Zurück-Taste */ }
-  }
-}
-// Den Eintrag wieder abräumen, wenn der Dialog auf anderem Weg zugeht.
-function overlayChronikLoesen(){
-  if(dialogInChronik){ dialogInChronik = false; history.back(); }
-}
+   Dazu halten wir immer genau einen „Trap“-Eintrag in der Chronik,
+   solange Zurück überhaupt etwas zu tun hätte. Ein Zurück-Druck
+   verbraucht ihn und löst popstate aus; trapSync() (am Ende von render)
+   setzt ihn danach bei Bedarf neu oder räumt einen überflüssigen ab.
+   ========================================================= */
+let trapGesetzt = false;
+let trapIgnorieren = false;
+
 function overlayOffen(){
   return !!(state.frage || state.dialog || state.settings || state.importer ||
             state.tagDetail || state.vorlagenListe || state.vorlage || state.suche || state.aufgabe || state.aufgabenTag ||
@@ -5127,10 +5194,31 @@ function overlayOffen(){
             state.tankung || state.autoDialog || state.ausgabe || state.ausgleich || state.planDatum ||
             state.planDialog || state.heuteKochen || state.wochenEinkauf || state.wuerfel);
 }
-// Der Chronik-Eintrag wird erst frei, wenn gar nichts mehr offen ist.
-function chronikPruefen(){
-  if(!overlayOffen()) overlayChronikLoesen();
+// Startansicht = Kalender-Bereich; von dort verlässt Zurück die App.
+function istStartAnsicht(){ return bereichVon(state.view) === "kalender"; }
+function zurStartAnsicht(){
+  state.view = state.tablet ? "tafel" : (localStorage.getItem("fp.kalenderView") || "monat");
+  if(["monat","woche","tag","tafel"].indexOf(state.view) < 0) state.view = "monat";
+  localStorage.setItem("fp.view", state.view);
 }
+function zurueckMoeglich(){ return overlayOffen() || !istStartAnsicht(); }
+// Genau einen Trap-Eintrag vorhalten, solange Zurück etwas zu tun hätte.
+function trapSync(){
+  const moeglich = zurueckMoeglich();
+  if(moeglich && !trapGesetzt){
+    try{ history.pushState({ fpTrap:true }, ""); trapGesetzt = true; }
+    catch(e){ /* ohne Chronik bleibt alles nutzbar, nur ohne Zurück-Taste */ }
+  }else if(!moeglich && trapGesetzt){
+    // Überflüssigen Trap abräumen, ohne die Zurück-Logik auszulösen.
+    trapGesetzt = false; trapIgnorieren = true;
+    try{ history.back(); }catch(e){ trapIgnorieren = false; }
+  }
+}
+// Alte Namen bleiben im Code als Aufrufe stehen; die Chronik steuert jetzt
+// zentral trapSync() (am Ende von render), daher tun diese nichts mehr.
+function overlayOeffnen(){}
+function overlayChronikLoesen(){}
+function chronikPruefen(){}
 // Schließt nur die oberste Ebene: aus dem Termin zurück in den Tag,
 // aus dem Tag zurück in den Monat.
 function obersteSchliessen(){
@@ -5176,18 +5264,16 @@ function overlaySchliessen(){
 }
 
 window.addEventListener("popstate", function(){
-  dialogInChronik = false;
+  if(trapIgnorieren){ trapIgnorieren = false; return; }
+  trapGesetzt = false; // der Trap wurde gerade verbraucht
   if(overlayOffen()){
-    frageVerwerfen();
-    state.dialog = null; state.settings = false; state.importer = null;
-    state.tagDetail = null; state.vorlagenListe = false; state.vorlage = null; state.suche = null; state.aufgabe = null;
-    state.aufgabenTag = null;
-    state.eintrag = null; state.listeDialog = null; state.artikelDialog = null;
-  state.tankung = null; state.autoDialog = null; state.planDatum = null; state.vorrat = null; state.gericht = null; state.zutatDialog = null;
-  state.ausgabe = null; state.ausgleich = null;
-  state.planDialog = null; state.heuteKochen = false; state.wochenEinkauf = null; state.wuerfel = null;
+    obersteSchliessen();            // schließt die oberste Ebene, zeichnet neu
+  }else if(!istStartAnsicht()){
+    zurStartAnsicht();
     render();
+    sicherstellenGeladen();
   }
+  // sonst: Startansicht, nichts offen → der nächste Druck verlässt die App
 });
 
 /* =========================================================
@@ -5420,6 +5506,7 @@ async function aktion(act, el){
       state.ausgleich = neuerAusgleich(g); overlayOeffnen(); return render();
     }
     case "ausgleich-loeschen": return ausgleichLoeschen();
+    case "geld-export": return geldExport();
     case "liste-neu": return listeAnlegen();
     case "liste-bearbeiten": {
       const l = aktiveListe(); if(!l) return;
@@ -5521,7 +5608,8 @@ async function aktion(act, el){
     case "zutat-neu": return zutatDazu();
     case "vorschlag": {
       const feld = el.closest(".vorschlag-anker").querySelector("input");
-      feld.value = mengenVorspann(feld.value) + el.dataset.name;
+      // Kategorie hat keinen Mengen-Vorspann — ganzen Namen übernehmen.
+      feld.value = feld.id === "ag-kategorie" ? el.dataset.name : mengenVorspann(feld.value) + el.dataset.name;
       vorschlaegeWeg(); feld.focus();
       // In der Einkaufsliste hängen Entwurf und Bereichsvorschlag daran.
       if(feld.id === "eintrag-text"){
@@ -6831,8 +6919,17 @@ async function ausgabeSpeichern(){
   if(betrag == null || betrag <= 0){ a.error = "Bitte einen Betrag größer als 0 angeben."; return render(); }
   if(!a.bezahlt_von){ a.error = "Wer hat bezahlt?"; return render(); }
   a.error = null;
-  const vomKonto = a.bezahlt_von === N26;
-  const kategorie = (a.kategorie || "").trim() || null;
+  const vomKonto = a.bezahlt_von === KONTO;
+  // Kategorie entdoppeln: „urlaub“ der bestehenden „Urlaub“ zuordnen, statt
+  // eine zweite Schreibweise anzulegen.
+  let kategorie = (a.kategorie || "").trim();
+  if(kategorie){
+    const norm = s => suchText(String(s).replace(/\s+/g, " "));
+    const treffer = geldKategorien().find(k => norm(k) === norm(kategorie));
+    if(treffer) kategorie = treffer;
+  } else {
+    kategorie = null;
+  }
   const zeile = vomKonto
     ? { beschreibung:a.beschreibung.trim(), betrag:Math.round(betrag*100)/100, datum:a.datum,
         bezahlt_von:null, schuld_anderer:Math.round(betrag*50)/100, aus_gemeinschaft:true, kategorie:kategorie }
@@ -6872,11 +6969,11 @@ async function ausgleichSpeichern(){
   if(!g.an || g.an === g.von){ g.error = "An wen soll gezahlt werden?"; return render(); }
   if(betrag == null || betrag <= 0){ g.error = "Bitte einen Betrag größer als 0 angeben."; return render(); }
   // Das Konto darf nicht ins Minus: aufs Konto höchstens die offene Schuld einzahlen.
-  if(g.an === N26){
+  if(g.an === KONTO){
     let offen = kontoOffen(g.von);
     if(g.id){
       const alt = state.ausgleiche.find(x => x.id === g.id);
-      if(alt && ausgleichAn(alt) === N26 && ausgleichVon(alt) === g.von) offen += Number(alt.betrag) || 0;
+      if(alt && ausgleichAn(alt) === KONTO && ausgleichVon(alt) === g.von) offen += Number(alt.betrag) || 0;
     }
     offen = Math.round(offen * 100) / 100;
     if(Math.round(betrag * 100) / 100 > offen + 0.005){
@@ -6886,7 +6983,7 @@ async function ausgleichSpeichern(){
     }
   }
   g.error = null;
-  const anKonto = g.an === N26;
+  const anKonto = g.an === KONTO;
   const zeile = { von:g.von, von_konto:false, an:(anKonto ? null : g.an), an_konto:anKonto,
                   betrag:Math.round(betrag*100)/100, datum:g.datum, notiz:(g.notiz||"").trim() };
   state.busy = true; render();
