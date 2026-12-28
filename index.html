@@ -631,6 +631,9 @@ button.pill:hover{filter:brightness(1.08)}
 .gm-katzeile .gm-kbar{flex:1 1 auto;height:8px;border-radius:999px;background:var(--surface-2);overflow:hidden}
 .gm-katzeile .gm-kbar span{display:block;height:100%;background:var(--accent);border-radius:999px}
 .gm-katzeile .gm-kb{flex:0 0 auto;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;min-width:72px;text-align:right}
+/* Antippbare Monatszeile in der Jahres-Ansicht (springt in den Monat). */
+button.gm-monzeile{width:100%;border:0;background:transparent;cursor:pointer;font:inherit;color:inherit;padding:4px 6px;margin:0 -6px;border-radius:8px;text-align:left}
+button.gm-monzeile:hover{background:var(--surface-2)}
 .btn.danger-voll{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:600}
 .btn.danger-voll:hover{filter:brightness(1.07)}
 .backdrop{position:fixed;inset:0;background:rgba(10,16,12,.45);display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto;z-index:50}
@@ -839,7 +842,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_7X04K5m2J-crpHzkRTStCg_MplddGLp";
 
 // Öffentlicher Teil des Schlüsselpaars für Erinnerungen. Darf im Code
 // stehen — der private Teil liegt ausschließlich in Supabase.
-const FASSUNG = "2026-12-28 21:56";
+const FASSUNG = "2026-12-28 22:08";
 const VAPID_PUBLIC = "BFvl1gLrbc_HoFw_yD8gTfmtCpvDTQZy8vKYgSfKQD1uKkktT9vFU_YaIMOkAS7Z5iKYSecRctfXHQsZuSg4ZkM";
 
 /* =========================================================
@@ -922,7 +925,7 @@ const state = {
   filterOffen:false,
   pantry:[], dishes:[], vorrat:null, gericht:null, lagerFilter:"alle", lagerOrt:"", gerichtFilter:[], kuecheSuche:"",
   cars:[], fuelings:[], autoAktiv: localStorage.getItem("fp.auto") || null, tankung:null, autoDialog:null,
-  ausgaben:[], ausgleiche:[], ausgabe:null, ausgleich:null, geldMonat:null, geldKat:null,
+  ausgaben:[], ausgleiche:[], ausgabe:null, ausgleich:null, geldMonat:null, geldJahr:null, geldKat:null,
   planDatum:null,
   zutatFilter:"", zutatDialog:null, artikel:[], artikelDialog:null,
   plan:[], planWoche:null, planDialog:null, wochenEinkauf:null, heuteKochen:false, wuerfel:null,
@@ -2211,6 +2214,7 @@ function render(){
           : state.view==="auto" ? autoAnsicht()
           : state.view==="geld" ? geldUebersicht()
           : state.view==="geld-monate" ? geldMonate()
+          : state.view==="geld-jahre" ? geldJahre()
           : state.view==="geld-buchungen" ? geldBuchungen()
           : tagesAnsicht()) + '</div>' +
       (state.view==="monat" ? rail() : "") +
@@ -2363,7 +2367,7 @@ document.addEventListener("webkitfullscreenchange", function(){ renderImHintergr
 // gehören nur zum Kalender.
 function bereichVon(view){
   if(view === "auto") return "auto";
-  if(view === "geld" || view === "geld-buchungen" || view === "geld-monate") return "geld";
+  if(view === "geld" || view === "geld-buchungen" || view === "geld-monate" || view === "geld-jahre") return "geld";
   if(["lager","gerichte","zutaten","essen"].indexOf(view) >= 0) return "kueche";
   if(view === "aufgabenmonat") return "aufgaben";
   return view === "aufgaben" || view === "listen" ? view : "kalender";
@@ -2462,6 +2466,7 @@ function topbar(){
         ? '<div class="viewtabs">' +
             '<button data-act="view" data-v="geld" aria-pressed="' + (state.view==="geld") + '">Übersicht</button>' +
             '<button data-act="view" data-v="geld-monate" aria-pressed="' + (state.view==="geld-monate") + '">Monate</button>' +
+            '<button data-act="view" data-v="geld-jahre" aria-pressed="' + (state.view==="geld-jahre") + '">Jahr</button>' +
             '<button data-act="view" data-v="geld-buchungen" aria-pressed="' + (state.view==="geld-buchungen") + '">Buchungen</button>' +
           '</div>'
         : "") +
@@ -3814,6 +3819,113 @@ function geldMonate(){
     imMonat.map(ausgabeZeile).join("") +
   '</div>';
 }
+// Jahresübersicht — gleicher Stil wie Monate, nur je Jahr: Summe je Monat
+// (antippbar → springt in den Monat) und Summe je Kategorie.
+function geldJahre(){
+  if(erwachsene().length < 2) return geldFehlenHinweis();
+  if(!state.ausgaben.length)
+    return '<div class="agenda" style="max-width:720px">' +
+      '<p class="empty">Noch keine Ausgabe erfasst — mit dem + legst du los.</p></div>';
+
+  const kat = state.geldKat;
+  const hatOhne = state.ausgaben.some(a => !(a.kategorie || "").trim());
+  const katPass = a => kat == null ? true
+    : (kat === "__ohne" ? !(a.kategorie || "").trim() : (a.kategorie || "").trim() === kat);
+
+  // Kategorie-Filter (wie in der Monatsansicht).
+  const kats = geldKategorien();
+  const filter = kats.length || hatOhne
+    ? '<div class="gm-filter"><label for="gm-kat">Kategorie</label>' +
+      '<select id="gm-kat">' +
+        '<option value="">Alle Kategorien</option>' +
+        kats.map(k => '<option value="' + esc(k) + '"' + (kat === k ? " selected" : "") + '>' + esc(k) + '</option>').join("") +
+        (hatOhne ? '<option value="__ohne"' + (kat === "__ohne" ? " selected" : "") + '>Ohne Kategorie</option>' : "") +
+      '</select></div>'
+    : "";
+
+  // Querschnitt über alle Jahre, wenn ein Filter aktiv ist.
+  let gesamtZeile = "";
+  if(kat != null){
+    const alle = state.ausgaben.filter(katPass);
+    const s = alle.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+    const label = kat === "__ohne" ? "Ohne Kategorie" : esc(kat);
+    gesamtZeile = '<div class="gm-gesamt"><span>' + label + ' · alle Jahre</span>' +
+      '<b>' + euro(s) + '</b><span class="gm-sub">' + alle.length + (alle.length === 1 ? " Ausgabe" : " Ausgaben") + '</span></div>';
+  }
+
+  // Jahre mit passenden Ausgaben, neueste zuerst.
+  const jahreSet = new Set();
+  state.ausgaben.forEach(a => { if(katPass(a)) jahreSet.add(String(a.datum).slice(0, 4)); });
+  const jahre = [...jahreSet].sort().reverse();
+  if(!jahre.length)
+    return '<div class="agenda" style="max-width:720px">' + filter + gesamtZeile +
+      '<p class="empty">Für diese Kategorie gibt es noch keine Ausgaben.</p></div>';
+
+  // Ausgewähltes Jahr festlegen (muss in der Liste sein).
+  let jahr = state.geldJahr;
+  if(jahre.indexOf(jahr) < 0) jahr = jahre[0];
+  state.geldJahr = jahr;
+  const idx = jahre.indexOf(jahr);
+  const aelter = idx < jahre.length - 1 ? jahre[idx + 1] : null;
+  const neuer  = idx > 0 ? jahre[idx - 1] : null;
+  const pfeil = (jy, zeichen, titel) => jy
+    ? '<button class="gm-pfeil" data-act="geld-jahr" data-jahr="' + jy + '" title="' + titel + '">' + zeichen + '</button>'
+    : '<button class="gm-pfeil" disabled>' + zeichen + '</button>';
+  const schalter = '<div class="gm-schalter">' +
+    pfeil(aelter, "‹", "Älteres Jahr") +
+    '<span class="gm-monat">' + jahr + '</span>' +
+    pfeil(neuer, "›", "Neueres Jahr") + '</div>';
+
+  const imJahr = state.ausgaben.filter(a => String(a.datum).slice(0, 4) === jahr && katPass(a));
+  const summe = imJahr.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+
+  // Summe je Monat (nur Monate mit Ausgaben), Jän → Dez.
+  const monGrp = {}, monAnz = {};
+  imJahr.forEach(a => { const m = String(a.datum).slice(0, 7); monGrp[m] = (monGrp[m] || 0) + (Number(a.betrag) || 0); monAnz[m] = (monAnz[m] || 0) + 1; });
+  const monKeys = Object.keys(monGrp).sort();
+  const monMax = monKeys.reduce((m, k) => Math.max(m, monGrp[k]), 0);
+  const monZeilen = monKeys.map(m => {
+    const anteil = monMax > 0 ? Math.round(monGrp[m] / monMax * 100) : 0;
+    return '<button class="gm-katzeile gm-monzeile" data-act="geld-zu-monat" data-ym="' + m + '" title="Zu ' + esc(geldMonatLabel(m)) + '">' +
+      '<span class="gm-kn">' + esc(MONATE[(Number(m.slice(5, 7)) || 1) - 1]) + '</span>' +
+      '<span class="gm-kbar"><span style="width:' + anteil + '%"></span></span>' +
+      '<span class="gm-kb">' + euro(monGrp[m]) + '</span></button>';
+  }).join("");
+  const monBlock = monZeilen ? '<h4 class="geld-ueber">Nach Monat</h4><div class="gm-katliste">' + monZeilen + '</div>' : "";
+
+  // Summe je Kategorie fürs Jahr (nur ohne aktiven Einzelfilter).
+  let katBlock = "";
+  if(kat == null){
+    const grp = {};
+    imJahr.forEach(a => { const k = (a.kategorie || "").trim() || "Ohne Kategorie"; grp[k] = (grp[k] || 0) + (Number(a.betrag) || 0); });
+    const zeilen = Object.keys(grp).sort((x, y) => grp[y] - grp[x]).map(k => {
+      const anteil = summe > 0 ? Math.round(grp[k] / summe * 100) : 0;
+      return '<div class="gm-katzeile"><span class="gm-kn">' + esc(k) + '</span>' +
+        '<span class="gm-kbar"><span style="width:' + anteil + '%"></span></span>' +
+        '<span class="gm-kb">' + euro(grp[k]) + '</span></div>';
+    }).join("");
+    if(zeilen) katBlock = '<h4 class="geld-ueber">Nach Kategorie</h4><div class="gm-katliste">' + zeilen + '</div>';
+  }
+
+  const schnitt = monKeys.length ? summe / monKeys.length : 0;
+  const bericht = '<div class="geldbericht">' +
+      '<span class="gb-titel">Jahresbericht</span>' +
+      '<span class="gb-zeile">' + jahr + ': ' + imJahr.length +
+        (imJahr.length === 1 ? " Ausgabe" : " Ausgaben") + ' über ' + euro(summe) + '</span>' +
+      '<span class="gb-saldo">Saldo: ' + geldSaldoKurz() + '</span>' +
+      '<div class="row" style="justify-content:flex-start;margin-top:8px">' +
+        '<button class="btn" data-act="geld-pdf-jahr" style="flex:0 0 auto">Jahr als PDF</button></div>' +
+    '</div>';
+
+  return '<div class="agenda" style="max-width:720px">' +
+    filter + gesamtZeile + schalter + bericht +
+    '<div class="gm-summe"><span>Summe ' + jahr + '</span><b>' + euro(summe) + '</b>' +
+      '<span class="gm-sub">' + imJahr.length + (imJahr.length === 1 ? " Ausgabe" : " Ausgaben") +
+        (monKeys.length ? ' · ⌀ ' + euro(schnitt) + '/Monat' : "") + '</span></div>' +
+    monBlock +
+    katBlock +
+  '</div>';
+}
 // Kurzfassung des aktuellen Saldos für den Monatsbericht in der App.
 function geldSaldoKurz(){
   const paare = geldSchulden();
@@ -3915,7 +4027,11 @@ function geldPdfMonat(){
     '<table class="d-tab"><thead><tr><th>Datum</th><th>Beschreibung</th><th>Bezahlt von</th><th>Aufteilung</th><th>Kategorie</th><th class="pb">Betrag</th></tr></thead><tbody>' + ausgabenZeilen + '</tbody></table>' +
     (augZeilen ? '<h2>Ausgleiche</h2><table class="d-tab"><thead><tr><th>Datum</th><th>Vorgang</th><th class="pb">Betrag</th></tr></thead><tbody>' + augZeilen + '</tbody></table>' : "") +
     '<div class="d-fuss">Familienplaner · ' + esc(geldMonatLabel(monat)) + ' · ' + hh + '</div>';
-
+  druckSeite(html);
+}
+// Hängt die Druckseite (#druck) an, ruft den Druck-Dialog und räumt danach
+// wieder auf. Von Monats- und Jahres-PDF gemeinsam genutzt.
+function druckSeite(html){
   const vorher = document.getElementById("druck");
   if(vorher) vorher.remove();
   const el = document.createElement("div");
@@ -3926,6 +4042,49 @@ function geldPdfMonat(){
   window.addEventListener("afterprint", weg);
   setTimeout(weg, 60000); // Sicherheitsnetz, falls afterprint ausbleibt
   window.print();
+}
+// Jahresbericht als PDF (A4): Kopf, Summe + Saldo, je Monat, je Kategorie.
+function geldPdfJahr(){
+  const jahr = state.geldJahr || String(new Date().getFullYear());
+  const imJahr = state.ausgaben.filter(a => String(a.datum).slice(0, 4) === jahr);
+  if(!imJahr.length){ setToast("Für dieses Jahr gibt es keine Ausgaben."); return; }
+  const summe = imJahr.reduce((n, a) => n + (Number(a.betrag) || 0), 0);
+
+  const monGrp = {}, monAnz = {};
+  imJahr.forEach(a => { const m = String(a.datum).slice(0, 7); monGrp[m] = (monGrp[m] || 0) + (Number(a.betrag) || 0); monAnz[m] = (monAnz[m] || 0) + 1; });
+  const monZeilen = Object.keys(monGrp).sort().map(m =>
+    '<tr><td>' + esc(geldMonatLabel(m)) + '</td><td class="pz">' + monAnz[m] + '</td><td class="pb">' + euro(monGrp[m]) + '</td></tr>').join("");
+
+  const grp = {};
+  imJahr.forEach(a => { const k = (a.kategorie || "").trim() || "Ohne Kategorie"; grp[k] = (grp[k] || 0) + (Number(a.betrag) || 0); });
+  const katZeilen = Object.keys(grp).sort((x, y) => grp[y] - grp[x]).map(k => {
+    const anteil = summe > 0 ? Math.round(grp[k] / summe * 100) : 0;
+    return '<tr><td>' + esc(k) + '</td><td class="pz">' + anteil + ' %</td><td class="pb">' + euro(grp[k]) + '</td></tr>';
+  }).join("");
+
+  const paare = geldSchulden();
+  const saldo = paare.length
+    ? paare.map(p => '<li><span>' + esc(p.schuldner.name) + ' → ' + esc(p.glaeubiger.name) + '</span><b>' + euro(p.betrag) + '</b></li>').join("")
+    : '<li class="aus">Alles ausgeglichen</li>';
+
+  const monCount = Object.keys(monGrp).length;
+  const schnitt = monCount ? summe / monCount : 0;
+  const hh = (state.household && state.household.name) ? esc(state.household.name) : "Haushalt";
+  const html =
+    '<div class="d-kopf"><div><h1>Geld — Jahresbericht</h1>' +
+      '<div class="d-sub">' + hh + ' · erstellt am ' + geldDatum(new Date()) + '</div></div>' +
+      '<div class="d-monat">' + jahr + '</div></div>' +
+    '<div class="d-kacheln">' +
+      '<div class="d-kachel"><span>Ausgaben im Jahr</span><b>' + euro(summe) + '</b>' +
+        '<small>' + imJahr.length + (imJahr.length === 1 ? " Ausgabe" : " Ausgaben") + ' · ⌀ ' + euro(schnitt) + '/Monat</small></div>' +
+      '<div class="d-kachel"><span>Aktueller Saldo</span><ul class="d-saldo">' + saldo + '</ul></div>' +
+    '</div>' +
+    '<h2>Nach Monat</h2>' +
+    '<table class="d-tab"><thead><tr><th>Monat</th><th class="pz">Ausgaben</th><th class="pb">Betrag</th></tr></thead><tbody>' + monZeilen + '</tbody></table>' +
+    '<h2>Nach Kategorie</h2>' +
+    '<table class="d-tab"><thead><tr><th>Kategorie</th><th class="pz">Anteil</th><th class="pb">Betrag</th></tr></thead><tbody>' + katZeilen + '</tbody></table>' +
+    '<div class="d-fuss">Familienplaner · ' + jahr + ' · ' + hh + '</div>';
+  druckSeite(html);
 }
 
 function rail(){
@@ -5416,7 +5575,7 @@ async function aktion(act, el){
       if(["monat","woche","tag"].indexOf(state.view) >= 0) localStorage.setItem("fp.kalenderView", state.view);
       if(["lager","gerichte","zutaten","essen"].indexOf(state.view) >= 0) localStorage.setItem("fp.kuecheView", state.view);
       if(["aufgaben","aufgabenmonat"].indexOf(state.view) >= 0) localStorage.setItem("fp.aufgabenView", state.view);
-      if(["geld","geld-buchungen","geld-monate"].indexOf(state.view) >= 0) localStorage.setItem("fp.geldView", state.view);
+      if(["geld","geld-buchungen","geld-monate","geld-jahre"].indexOf(state.view) >= 0) localStorage.setItem("fp.geldView", state.view);
       state.kuecheSuche = "";
       return render();
     case "prev":
@@ -5465,7 +5624,7 @@ async function aktion(act, el){
       }else if(b === "auto"){
         state.view = "auto";
       }else if(b === "geld"){
-        state.view = ["geld-buchungen","geld-monate"].indexOf(localStorage.getItem("fp.geldView")) >= 0 ? localStorage.getItem("fp.geldView") : "geld";
+        state.view = ["geld-buchungen","geld-monate","geld-jahre"].indexOf(localStorage.getItem("fp.geldView")) >= 0 ? localStorage.getItem("fp.geldView") : "geld";
       }else if(b === "kueche"){
         const kv = localStorage.getItem("fp.kuecheView");
         state.view = ["gerichte","zutaten","essen"].indexOf(kv) >= 0 ? kv : "lager";
@@ -5600,6 +5759,11 @@ async function aktion(act, el){
       state.ausgleich = neuerAusgleich(null, vorgabe); overlayOeffnen(); return render();
     }
     case "geld-monat": state.geldMonat = el.dataset.ym; return render();
+    case "geld-jahr": state.geldJahr = el.dataset.jahr; return render();
+    case "geld-zu-monat":
+      state.geldMonat = el.dataset.ym; state.view = "geld-monate";
+      localStorage.setItem("fp.view", state.view); localStorage.setItem("fp.geldView", state.view);
+      return render();
     case "ausgleich-oeffnen": {
       const g = state.ausgleiche.find(x => x.id === el.dataset.id); if(!g) return;
       state.ausgleich = neuerAusgleich(g); overlayOeffnen(); return render();
@@ -5607,6 +5771,7 @@ async function aktion(act, el){
     case "ausgleich-loeschen": return ausgleichLoeschen();
     case "geld-export": return geldExport();
     case "geld-pdf": return geldPdfMonat();
+    case "geld-pdf-jahr": return geldPdfJahr();
     case "liste-neu": return listeAnlegen();
     case "liste-bearbeiten": {
       const l = aktiveListe(); if(!l) return;
